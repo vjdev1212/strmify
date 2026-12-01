@@ -17,7 +17,7 @@ import { BottomSpacing } from '@vjdev1212/media-ui-kit';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
 import LibraryPoster from '@/components/LibraryPoster';
-import { spacing, typography } from '@/constants/theme';
+import { settingsActionBlue, spacing, typography } from '@/constants/theme';
 import { SegmentedControl } from '@expo/ui/community/segmented-control';
 import LibraryDownloads from '@/components/LibraryDownloads';
 import { StorageKeys, storageService } from '@/utils/StorageService';
@@ -256,7 +256,10 @@ const LibraryScreen: React.FC = () => {
           <LibraryPoster uri={item.backdrop || item.poster} borderRadius={10} />
         </View>
         <View style={styles.infoContainer}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, { color: colors.text, flexShrink: 1 }]} numberOfLines={2}>{item.title}</Text>
+            {item.watched && <Ionicons name="checkmark-circle-outline" size={18} color={settingsActionBlue} accessible accessibilityRole="image" accessibilityLabel="Watched" />}
+          </View>
           <Text style={[styles.mediaType, { color: colors.textMuted }]}>{item.type === 'series' ? 'TV Show' : 'Movie'}</Text>
           {item.year && <Text style={[styles.year, { color: colors.text }]}>{item.year}</Text>}
         </View>
@@ -436,6 +439,7 @@ const styles = StyleSheet.create({
   menuButton: { width: 40, minHeight: 48, alignItems: 'center', justifyContent: 'flex-start' },
   infoContainer: { flex: 1, gap: 4, paddingTop: 4, paddingRight: 16 },
   title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mediaType: { fontSize: 14, lineHeight: 19 },
   year: { fontSize: 14, lineHeight: 19, opacity: 0.6, fontWeight: '500' },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 40 },

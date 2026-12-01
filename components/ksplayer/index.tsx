@@ -6,6 +6,7 @@ import { MenuView } from '@expo/ui/community/menu';
 import type { MenuComponentRef } from '@expo/ui/community/menu';
 import { WebMenu } from "@vjdev1212/media-ui-kit";
 import { styles } from "../coreplayer/styles";
+import PlaybackSourceIndicator from '@/components/coreplayer/PlaybackSourceIndicator';
 import {
     usePlayerState,
     useSubtitleState,
@@ -834,7 +835,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         </NativeButton>
 
                         <View pointerEvents="none" style={styles.titleContainer}>
-                            <Text style={styles.titleText} numberOfLines={1}>{title}</Text>
+                            <Text style={[styles.titleText, { flexShrink: 1 }]} numberOfLines={1}>{title}</Text>
+                            <PlaybackSourceIndicator videoUrl={videoUrl} />
                         </View>
 
                         <GlassView pointerEvents="box-none" glassEffectStyle="clear" style={styles.topRightControls}>
