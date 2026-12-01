@@ -21,6 +21,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
+[patch.crates-io]
+# Upstream 0.7.0 incorrectly selects Linux interface binding on iOS.
+librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

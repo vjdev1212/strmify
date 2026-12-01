@@ -28,6 +28,12 @@ The embedded Rust crate in [rust](./rust) is part of this module and provides:
   Bind the HTTP listener with
   `librqbit_dualstack_sockets::TcpListener` to IPv4 loopback only, matching that
   release's API. Version 9.1.0 supports bounded HTTP byte ranges used by players.
+- Cargo patches `librqbit-dualstack-sockets` 0.7.0 with the vendored source in
+  [vendor](./rust/vendor/librqbit-dualstack-sockets/STRMIFY-PATCH.md). Its interface
+  binding incorrectly treats iOS as Linux; the patch selects Apple's existing
+  interface-index APIs on all Apple targets. The actual binding source was checked
+  for `aarch64-apple-ios`, `aarch64-apple-ios-sim`, and `x86_64-apple-ios` using an
+  isolated compile probe. This does not replace a complete iOS build with Xcode.
 - The C ABI declared in [strmify_rqbit.h](./ios/include/strmify_rqbit.h).
 - JNI instance methods `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStart`
   (String directory to JSON String) and `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStop`.
