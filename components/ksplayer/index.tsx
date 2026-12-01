@@ -404,12 +404,16 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     const handleProgress = useCallback((data: any) => {
         if (!playerState.isDragging && !isSeeking.current) {
+            if (!isPausedRef.current && data.currentTime > playerState.currentTime && playerState.isBuffering) {
+                playerState.setIsBuffering(false);
+                Animated.timing(bufferOpacity, { toValue: 0, duration: 200, useNativeDriver: true }).start();
+            }
             playerState.setCurrentTime(data.currentTime);
         }
-    }, [playerState]);
+    }, [bufferOpacity, playerState]);
 
     const handleBuffer = useCallback((data: any) => {
-        if (!isSeeking.current && !playerState.isDragging) {
+        if (!data.isBuffering || (!isSeeking.current && !playerState.isDragging)) {
             playerState.setIsBuffering(data.isBuffering);
             Animated.timing(bufferOpacity, {
                 toValue: data.isBuffering ? 1 : 0,
