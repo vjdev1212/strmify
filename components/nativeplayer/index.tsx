@@ -70,6 +70,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     isLoadingStream = false,
     loadingMessage,
     torrentInfoHash,
+    torrentFileName,
     back: onBack,
     resumePlaybackSettings,
     pictureInPictureEnabled = true,
@@ -894,8 +895,11 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         </NativeButton>
 
                         <View pointerEvents="none" style={styles.titleContainer}>
+                          <View style={styles.titleRow}>
                             <Text style={[styles.titleText, { flexShrink: 1 }]} numberOfLines={1}>{title}</Text>
                             <PlaybackSourceIndicator videoUrl={videoUrl} />
+                          </View>
+                          {torrentFileName && <Text style={styles.torrentFileName} numberOfLines={1}>{torrentFileName}</Text>}
                         </View>
 
                         <GlassView pointerEvents="box-none" glassEffectStyle="clear" style={styles.topRightControls}>

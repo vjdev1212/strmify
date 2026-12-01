@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import {
   Pressable,
@@ -24,6 +24,7 @@ export interface WatchHistoryItem {
   videoUrl: string;
   streamInfoHash?: string;
   streamFileIdx?: number;
+  torrentFileName?: string;
   imdbid: string;
   tmdbid?: string;
   type: string;
@@ -60,6 +61,33 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
   const [downloads, setDownloads] = useState<DownloadMetadata[]>([]);
   const [downloading, setDownloading] = useState(false);
   const downloadPending = useRef(false);
+  const [torrentFileNames, setTorrentFileNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const pending = history.filter(item => item.streamInfoHash && item.streamFileIdx !== undefined && !item.torrentFileName);
+    if (!pending.length) return;
+    const loadFileNames = async () => {
+      try {
+        const torrents = await rqbitClient.listTorrents();
+        const hashes = [...new Set(pending.map(item => item.streamInfoHash!.toLowerCase()))]
+          .filter(hash => torrents.some(torrent => torrent.info_hash.toLowerCase() === hash));
+        const names: Record<string, string> = {};
+        for (const hash of hashes) {
+          if (cancelled) return;
+          try {
+            const files = await rqbitClient.getTorrentFiles(hash);
+            if (files.length > 1) files.forEach(file => {
+              names[`${hash}:${file.id}`] = file.name.split(/[\\/]/).pop() || file.name;
+            });
+          } catch { /* History remains usable when a torrent is unavailable. */ }
+        }
+        if (!cancelled) setTorrentFileNames(names);
+      } catch { /* A missing engine must not hide Continue items. */ }
+    };
+    void loadFileNames();
+    return () => { cancelled = true; };
+  }, [history]);
   const animatedValues = useRef<Map<string, Animated.Value>>(new Map()).current;
   const touchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   const didScrollRef = useRef(false);
@@ -203,6 +231,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
             ? item.title.match(/^(.*)\s\((\d{4})\)$/)
             : null;
           const displayTitle = movieTitleMatch?.[1] ?? item.title;
+          const fileName = item.streamInfoHash ? item.torrentFileName ?? torrentFileNames[`${item.streamInfoHash.toLowerCase()}:${item.streamFileIdx}`] : undefined;
           const year = movieTitleMatch?.[2];
           const progressPercentage = Number.isFinite(durationSeconds) && durationSeconds > 0
             ? Math.min(100, Math.max(0, (watchedSeconds / durationSeconds) * 100))
@@ -263,6 +292,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                     </View>
                     <View style={styles.infoContainer}>
                       <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{displayTitle}</Text>
+                      {fileName && <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={2}>{fileName}</Text>}
                       <Text style={[styles.mediaType, { color: colors.textMuted }]}>{item.type === 'series' ? 'TV Show' : 'Movie'}</Text>
                       {year && <Text style={[styles.year, { color: colors.text }]}>{year}</Text>}
                       <View style={styles.progressRow}>
@@ -310,6 +340,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                 </View>
                   <View style={styles.infoContainer}>
                     <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{displayTitle}</Text>
+                    {fileName && <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={2}>{fileName}</Text>}
                     <Text style={[styles.mediaType, { color: colors.textMuted }]}>{item.type === 'series' ? 'TV Show' : 'Movie'}</Text>
                     {year && <Text style={[styles.year, { color: colors.text }]}>{year}</Text>}
                     <View style={styles.progressRow}>
@@ -383,7 +414,7 @@ const styles = StyleSheet.create({
   menuActionSlot: { zIndex: 2, width: 56, minWidth: 56, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 4 },
   menuButton: { zIndex: 2, width: 40, minHeight: 48, alignItems: 'center', justifyContent: 'flex-start' },
   infoContainer: { flex: 1, gap: 4, paddingTop: 4, paddingRight: 16 },
-  title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
+  title: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
   mediaType: { fontSize: 14, lineHeight: 19 },
   year: { fontSize: 14, lineHeight: 19, opacity: 0.6, fontWeight: '500' },
   progressRow: { width: '85%', flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },

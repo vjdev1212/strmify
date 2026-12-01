@@ -317,7 +317,7 @@ class RqbitClient {
     return (result.details.files ?? []).map((file, id) => ({ ...file, id }));
   }
 
-  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void, temporary = false): Promise<{ id: number; fileIdx: number; fileLength: number; infoHash: string; url: string; release: () => Promise<void> }> {
+  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void, temporary = false): Promise<{ id: number; fileIdx: number; fileLength: number; playbackFileName?: string; infoHash: string; url: string; release: () => Promise<void> }> {
     return this.serialize(async () => {
       await this.pauseIdleStreams();
       const normalized = normalizeSource(source);
@@ -376,10 +376,11 @@ class RqbitClient {
         }
       }
       const base = await this.start();
+      const playbackFileName = files.length > 1 ? files.find(file => file.id === selected)!.name.split(/[\\/]/).pop() : undefined;
       // Promote only after the selected download has been successfully configured.
       if (!temporary) this.markTemporary(meta.details.info_hash, false);
       const release = temporary ? this.playbackRelease(meta.details.info_hash) : async () => {};
-      return { id, fileIdx: selected, fileLength: files.find(file => file.id === selected)!.length, infoHash: meta.details.info_hash, url: `${base}/torrents/${id}/stream/${selected}`, release };
+      return { id, fileIdx: selected, fileLength: files.find(file => file.id === selected)!.length, playbackFileName, infoHash: meta.details.info_hash, url: `${base}/torrents/${id}/stream/${selected}`, release };
     });
   }
 

@@ -53,6 +53,7 @@ interface BackEvent {
 }
 
 interface WatchHistoryItem {
+  torrentFileName?: string;
   title: string;
   videoUrl: string;
   streamInfoHash?: string;
@@ -240,6 +241,7 @@ const MediaPlayerScreen: React.FC = () => {
   const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null);
   const [isTorrent, setIsTorrent] = useState<boolean>(false);
   const [currentTorrentFileIdx, setCurrentTorrentFileIdx] = useState<number | undefined>();
+  const [torrentFileName, setTorrentFileName] = useState<string>();
   const [currentTorrentInfoHash, setCurrentTorrentInfoHash] = useState<string>();
   const streamRequest = useRef(0);
   const releaseTorrent = useRef<(() => Promise<void>) | null>(null);
@@ -446,6 +448,7 @@ const MediaPlayerScreen: React.FC = () => {
     setCurrentPlayerType(Platform.OS === "ios" ? "ksplayer" : "native");
     setIsTorrent(false);
     setCurrentTorrentFileIdx(undefined);
+    setTorrentFileName(undefined);
     setCurrentTorrentInfoHash(undefined);
 
     const stream = streamsToUse[streamIndex];
@@ -477,6 +480,7 @@ const MediaPlayerScreen: React.FC = () => {
         }
         releaseTorrent.current = prepared.release;
         setCurrentTorrentFileIdx(prepared.fileIdx);
+        setTorrentFileName(prepared.playbackFileName);
         setCurrentTorrentInfoHash(prepared.infoHash);
         finalVideoUrl = prepared.url;
       } else {
@@ -739,6 +743,7 @@ const MediaPlayerScreen: React.FC = () => {
           ? currentTorrentInfoHash ?? getInfoHashFromStream(streams[currentStreamIndex]) ?? undefined
           : undefined,
         streamFileIdx: isTorrent ? currentTorrentFileIdx : undefined,
+        torrentFileName: isTorrent ? torrentFileName : undefined,
         positionSeconds: savedPositionSeconds,
         durationSeconds: totalSeconds,
         playbackSettings: savedPlaybackSettings,
@@ -759,6 +764,7 @@ const MediaPlayerScreen: React.FC = () => {
             ? currentTorrentInfoHash ?? getInfoHashFromStream(streams[currentStreamIndex]) ?? undefined
             : undefined,
           streamFileIdx: isTorrent ? currentTorrentFileIdx : undefined,
+          torrentFileName: isTorrent ? torrentFileName : undefined,
           artwork,
           imdbid: imdbid as string,
           tmdbid: tmdbid as string | undefined,
@@ -834,6 +840,7 @@ const MediaPlayerScreen: React.FC = () => {
           isLoadingStream={isLoadingStream}
           loadingMessage={statusText}
           torrentInfoHash={isTorrent ? currentTorrentInfoHash : undefined}
+          torrentFileName={isTorrent && !isLoadingStream ? torrentFileName : undefined}
           isTorrent={isTorrent}
           title={title as string}
           back={handleBack}

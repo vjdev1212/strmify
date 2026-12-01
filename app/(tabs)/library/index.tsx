@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
   menuActionSlot: { width: 56, minWidth: 56, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 4 },
   menuButton: { width: 40, minHeight: 48, alignItems: 'center', justifyContent: 'flex-start' },
   infoContainer: { flex: 1, gap: 4, paddingTop: 4, paddingRight: 16 },
-  title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
+  title: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mediaType: { fontSize: 14, lineHeight: 19 },
   year: { fontSize: 14, lineHeight: 19, opacity: 0.6, fontWeight: '500' },

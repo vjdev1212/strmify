@@ -52,6 +52,7 @@ export interface MediaPlayerProps {
     isLoadingStream?: boolean;
     loadingMessage?: string;
     torrentInfoHash?: string;
+    torrentFileName?: string;
     audioTracks?: AudioTrack[];
     back: (event: BackEvent) => void;
     resumePlaybackSettings?: PlaybackSettings;

@@ -225,7 +225,7 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
           </View>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}${downloading && fraction !== undefined ? `, downloading ${(fraction * 100).toFixed(1)} percent` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')} style={{ flex: 1, gap: 4, minHeight: 48, paddingTop: 4, justifyContent: 'center' }}>
-          <Text numberOfLines={2} style={{ color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' }}>{title}</Text>
+          <Text numberOfLines={2} style={{ color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '600' }}>{title}</Text>
           {item.metadata && <Text style={{ color: colors.textMuted }}>{item.metadata.type === 'series' ? 'TV Show' : 'Movie'}</Text>}
           {episode && <Text style={{ color: colors.textMuted }}>{episode}</Text>}
           <Text style={{ color: colors.textMuted, fontVariant: ['tabular-nums'] }}>{busy === item.id ? 'Please wait…' : `${status}${progress}`}</Text>

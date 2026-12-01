@@ -73,10 +73,19 @@ export const styles = StyleSheet.create({
 
     titleContainer: {
         flex: 1,
+        marginRight: 8,
+    },
+
+    titleRow: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginRight: 8,
+    },
+
+    torrentFileName: {
+        color: '#cccccc',
+        fontSize: 12,
+        marginTop: 4,
     },
 
     titleText: {
