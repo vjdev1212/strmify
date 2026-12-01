@@ -3,7 +3,7 @@ workflows:
     name: Strmify iOS Build
     max_build_duration: 90
     environment:
-      node: 18
+      node: lts
       xcode: latest
       groups:
         - EXPO
@@ -154,7 +154,7 @@ workflows:
     name: Strmify iOS Development Build
     max_build_duration: 90
     environment:
-      node: 18
+      node: lts
       xcode: latest
       groups:
         - EXPO
@@ -309,7 +309,7 @@ workflows:
     name: Strmify Android Build
     max_build_duration: 90
     environment:
-      node: 18
+      node: lts
       java: latest
       groups:
         - EXPO
@@ -438,7 +438,7 @@ workflows:
     name: Strmify Android Development Build
     max_build_duration: 90
     environment:
-      node: 18
+      node: lts
       java: latest
       groups:
         - EXPO
