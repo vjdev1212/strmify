@@ -15,9 +15,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { extractQuality, extractSize, getStreamType } from '@/utils/StreamItem';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import { useTheme } from '@/context/ThemeContext';
+import { rqbitClient, torrentSource } from '@/clients/rqbit';
 import { radius, spacing, systemSelectionBlue, systemSeparatorGray, typography } from '@/constants/theme';
 
-interface Stream { name: string; title?: string; url?: string; embed?: string; infoHash?: string; magnet?: string; magnetLink?: string; description?: string; }
+interface Stream { name: string; title?: string; url?: string; embed?: string; infoHash?: string; magnet?: string; magnetLink?: string; description?: string; fileIdx?: number; }
 interface Addon { name: string; url?: string; streamBaseUrl?: string; types?: string[]; }
 interface StreamResponse { streams?: Stream[]; }
 interface WatchHistoryResumeItem {
@@ -124,6 +125,8 @@ const StreamItem = React.memo(({
     onOpen,
     onCopy,
     onShare,
+    onDownload,
+    downloadBusy,
 }: {
     item: Stream;
     index: number;
@@ -133,6 +136,8 @@ const StreamItem = React.memo(({
     onOpen: () => void;
     onCopy: (stream: Stream) => void;
     onShare: (stream: Stream) => void;
+    onDownload: (stream: Stream) => void;
+    downloadBusy: boolean;
 }) => {
     const { name, title, description } = item;
     const quality = extractQuality(name, title);
@@ -148,6 +153,7 @@ const StreamItem = React.memo(({
     const isUrlOnly = Boolean(url && !hash && !item.magnet && !item.magnetLink);
     const actions = [
         { id: 'open', title: 'Open', image: 'play.fill' as const },
+        ...(torrentSource(item) ? [{ id: 'download', title: downloadBusy ? 'Starting download...' : 'Download with rqbit', image: 'arrow.down.circle' as const, attributes: { disabled: downloadBusy } }] : []),
         ...(hash || url ? [{ id: 'copy', title: hash ? 'Copy Hash' : 'Copy Url', image: 'doc.on.doc' as const }] : []),
         ...(isUrlOnly ? [{ id: 'share', title: 'Share', image: 'square.and.arrow.up' as const }] : []),
     ];
@@ -199,6 +205,7 @@ const StreamItem = React.memo(({
                 title="Stream Actions"
                 actions={actions}
                 onPressAction={({ nativeEvent }) => {
+                    if (nativeEvent.event === 'download') onDownload(item);
                     if (nativeEvent.event === 'open') onOpen();
                     if (nativeEvent.event === 'copy') onCopy(item);
                     if (nativeEvent.event === 'share') onShare(item);
@@ -237,6 +244,34 @@ const StreamListScreen = () => {
     const selectedAddonIndexRef = useRef(0);
     const streamsPagerRef = useRef<ScrollViewInstance>(null);
     const router = useRouter();
+    const [downloadBusy, setDownloadBusy] = useState(false);
+    const downloadPending = useRef(false);
+    const mounted = useRef(true);
+    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+    const handleDownload = useCallback(async (stream: Stream) => {
+        const source = torrentSource(stream);
+        if (!source || downloadPending.current) return;
+        downloadPending.current = true;
+        setDownloadBusy(true);
+        try {
+            await rqbitClient.prepareTorrent(
+                source, stream.fileIdx,
+                season && Number.isInteger(Number(season)) ? Number(season) : null,
+                episode && Number.isInteger(Number(episode)) ? Number(episode) : null,
+            );
+            if (mounted.current) showAlert(
+                'Download started',
+                'Manage it in Settings > Torrent downloads. Torrent streaming and downloads are foreground-only on iOS and Android. Keep the app open; there is no background download service.',
+                [{ text: 'OK' }, { text: 'View downloads', onPress: () => router.push('/settings/stremioserver') }],
+            );
+        } catch {
+            if (mounted.current) showAlert('Download failed', 'Unable to start this torrent. Please try again.');
+        } finally {
+            downloadPending.current = false;
+            if (mounted.current) setDownloadBusy(false);
+        }
+    }, [season, episode, router]);
 
     const fetchAddons = useCallback(async (): Promise<void> => {
         try {
@@ -483,6 +518,8 @@ const StreamListScreen = () => {
                                                     onOpen={() => void handleStreamSelected(item, streamIndex)}
                                                     onCopy={handleCopyStreamValue}
                                                     onShare={handleShareStreamUrl}
+                                                    onDownload={handleDownload}
+                                                    downloadBusy={downloadBusy}
                                                 />
                                             ))}
                                         </ScrollView>

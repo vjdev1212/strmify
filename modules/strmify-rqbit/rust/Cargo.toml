@@ -1,0 +1,24 @@
+[package]
+name = "strmify-rqbit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+[lib]
+name = "strmify_rqbit"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+anyhow = "1"
+librqbit = { version = "=8.1.1", default-features = false, features = ["rust-tls", "http-api"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

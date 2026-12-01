@@ -50,7 +50,7 @@ const settingsSections: {
     {
       title: 'Integrations',
       items: [
-        { title: 'Stremio', route: '/settings/stremioserver', icon: 'server.rack', color: settingsIconColors.stremio },
+        { title: 'Torrent downloads', route: '/settings/stremioserver', icon: 'arrow.down.circle', color: settingsIconColors.stremio },
         { title: 'OpenSubtitles', route: '/settings/opensubtitles', icon: 'captions.bubble', color: settingsIconColors.subtitles },
       ],
     },
