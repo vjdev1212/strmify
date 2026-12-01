@@ -18,11 +18,10 @@ test -f "$MANIFEST"
 command -v rustup >/dev/null || { echo 'Install rustup before building rqbit.' >&2; exit 1; }
 rustup toolchain install "$TOOLCHAIN" --profile minimal
 
-# Until a lockfile is committed, regenerate any cached bootstrap lock so manifest
-# changes cannot leave --locked builds using a stale dependency graph.
-if [[ ! -f "$MODULE/rust/Cargo.lock" ]] || ! git -C "$ROOT" ls-files --error-unmatch modules/strmify-rqbit/rust/Cargo.lock >/dev/null 2>&1; then
-  cargo "+$TOOLCHAIN" generate-lockfile --manifest-path "$MANIFEST"
-  echo 'Generated Cargo.lock: commit the CI artifact to modules/strmify-rqbit/rust/Cargo.lock.'
+# Use the locally checked dependency resolution. Never resolve fresh versions in CI.
+if [[ ! -s "$MODULE/rust/Cargo.lock" ]]; then
+  echo 'Missing rust/Cargo.lock. Generate and verify it locally before building.' >&2
+  exit 1
 fi
 
 if [[ "$PLATFORM" == ios ]]; then

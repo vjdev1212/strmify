@@ -14,7 +14,6 @@ workflows:
         - $HOME/.cargo/bin
         - $HOME/.rustup
         - $CM_BUILD_DIR/modules/strmify-rqbit/rust/target
-        - $CM_BUILD_DIR/modules/strmify-rqbit/rust/Cargo.lock
     scripts:
       - name: Checkout media-ui-kit
         script: |
@@ -169,7 +168,6 @@ workflows:
         - $HOME/.cargo/bin
         - $HOME/.rustup
         - $CM_BUILD_DIR/modules/strmify-rqbit/rust/target
-        - $CM_BUILD_DIR/modules/strmify-rqbit/rust/Cargo.lock
     scripts:
       - name: Checkout media-ui-kit
         script: |
@@ -321,7 +319,6 @@ workflows:
         - $HOME/.cargo/bin
         - $HOME/.rustup
         - $CM_BUILD_DIR/modules/strmify-rqbit/rust/target
-        - $CM_BUILD_DIR/modules/strmify-rqbit/rust/Cargo.lock
     scripts:
       - name: Checkout media-ui-kit
         script: |
@@ -453,7 +450,6 @@ workflows:
         - $HOME/.cargo/bin
         - $HOME/.rustup
         - $CM_BUILD_DIR/modules/strmify-rqbit/rust/target
-        - $CM_BUILD_DIR/modules/strmify-rqbit/rust/Cargo.lock
     scripts:
       - name: Checkout media-ui-kit
         script: |

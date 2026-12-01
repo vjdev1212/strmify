@@ -30,10 +30,11 @@ The embedded Rust crate in [rust](./rust) is part of this module and provides:
 - The C ABI declared in [strmify_rqbit.h](./ios/include/strmify_rqbit.h).
 - JNI instance methods `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStart`
   (String directory to JSON String) and `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStop`.
-- A committed Cargo.lock for the build script's `--locked` builds. If absent or untracked,
-  the script runs `cargo generate-lockfile` before building. Download the first
-  CI Cargo.lock artifact and commit it at `rust/Cargo.lock`; all subsequent
-  builds use that committed resolution. No lockfile is fabricated locally.
+- The resolver-generated [Cargo.lock](./rust/Cargo.lock), verified with a local
+  Linux `cargo check --locked --lib` on Rust 1.95.0. Keep this file in source
+  control. CI builds use `--locked` and fail if the file is missing or stale;
+  the lockfile is not restored from the dependency cache or regenerated in CI.
+  This host check does not verify iOS compilation, linking, or device playback.
 
 From the repository root, run `bash scripts/build-rqbit.sh ios` on macOS with
 Xcode, or `bash scripts/build-rqbit.sh android` with `ANDROID_NDK_HOME` pointing
