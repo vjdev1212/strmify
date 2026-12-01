@@ -21,12 +21,13 @@ foreground, callers may call `start` again to obtain the active service URL.
 The embedded Rust crate in [rust](./rust) is part of this module and provides:
 
 - Library name `strmify_rqbit`, crate types `staticlib` and `cdylib`.
-- Rust edition 2021 and crates.io `librqbit = "=8.1.1"` with default features
+- Rust edition 2021 and crates.io `librqbit = "=9.1.0"` with default features
   disabled and `rust-tls`, `http-api`, and `tracing-subscriber-utils` enabled.
   The HTTP API requires the tracing utilities even without a log subscriber;
   Serde's `rc` feature is enabled for its `Arc<str>` streaming parameters.
   Bind the HTTP listener with
-  `tokio::net::TcpListener`, matching that release's API.
+  `librqbit_dualstack_sockets::TcpListener` to IPv4 loopback only, matching that
+  release's API. Version 9.1.0 supports bounded HTTP byte ranges used by players.
 - The C ABI declared in [strmify_rqbit.h](./ios/include/strmify_rqbit.h).
 - JNI instance methods `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStart`
   (String directory to JSON String) and `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStop`.
@@ -62,3 +63,10 @@ Native verification: build both platforms, call start twice, overlap start/stop,
 reload the JS runtime during startup, stop and restart, and confirm a real torrent
 can stream through the returned URL. Confirm download data survives restarts.
 Native failures reject the JS promise; the calling app owns user-facing alerts.
+
+Local verification on Linux with Rust 1.95.0: `cargo build --locked --lib`
+passes. A smoke check through the C ABI and real rqbit HTTP server passes startup
+reuse, loading a generated local torrent, file verification, bounded and open-ended
+HTTP Range responses (206), pause/resume, deletion, and engine stop/restart.
+The check uses only temporary local data; it does not verify downloading from
+remote peers, Android JNI, the Swift bridge, or iOS XCFramework/device playback.

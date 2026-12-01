@@ -11,7 +11,8 @@ crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
 anyhow = "1"
-librqbit = { version = "=8.1.1", default-features = false, features = ["rust-tls", "http-api", "tracing-subscriber-utils"] }
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls", "http-api", "tracing-subscriber-utils"] }
+librqbit-dualstack-sockets = "0.7"
 # rqbit's HTTP streaming handler deserializes Arc<str>.
 serde = { version = "1", features = ["rc"] }
 serde_json = "1"

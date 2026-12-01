@@ -6,7 +6,8 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use librqbit::{http_api::HttpApi, Api, Session, SessionOptions, SessionPersistenceConfig};
+use librqbit::{http_api::HttpApi, Api, DhtSessionConfig, Session, SessionOptions, SessionPersistenceConfig};
+use librqbit_dualstack_sockets::{BindOpts, TcpListener};
 use tokio::{runtime::Runtime, task::JoinHandle};
 
 struct Engine {
@@ -38,12 +39,12 @@ fn start(directory: PathBuf) -> Result<String> {
                 folder: Some(directory.join(".session")),
             }),
             // Avoid rqbit's OS-global configuration paths inside mobile sandboxes.
-            disable_dht_persistence: true,
-            enable_upnp_port_forwarding: false,
+            dht: Some(DhtSessionConfig { persistence: None, ..Default::default() }),
+            disable_local_service_discovery: true,
             ..Default::default()
         }).await?;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
+        let listener = TcpListener::bind_tcp("127.0.0.1:0".parse()?, BindOpts::default())?;
+        let url = format!("http://127.0.0.1:{}", listener.bind_addr().port());
         let http = tokio::spawn(HttpApi::new(Api::new(session.clone(), None, None), None)
             .make_http_api_and_run(listener, None));
         Ok::<_, anyhow::Error>((session, http, url))
