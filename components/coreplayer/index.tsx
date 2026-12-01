@@ -4,6 +4,7 @@ import { View, Text, Animated, ActivityIndicator, Image, Platform, PanResponder,
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { NativeButton } from '@vjdev1212/media-ui-kit';
 import NativeProgressSlider from './native-progress-slider';
+import TorrentPlaybackStats from './TorrentPlaybackStats';
 import { showAlert } from '@/utils/platform';
 import { parseSubtitleFile } from './subtitle';
 import { styles } from './styles';
@@ -617,6 +618,7 @@ export const CenterControls: React.FC<{
 };
 
 export const ProgressBar: React.FC<{
+    torrentInfoHash?: string;
     currentTime: number;
     duration: number;
     sliderValue: number;
@@ -626,7 +628,7 @@ export const ProgressBar: React.FC<{
     onSlidingComplete: (value: number) => void;
     showSpeed?: boolean;
     playbackSpeed?: number;
-}> = ({ currentTime, duration, sliderValue, isReady, onValueChange, onSlidingStart, onSlidingComplete }) => {
+}> = ({ torrentInfoHash, currentTime, duration, sliderValue, isReady, onValueChange, onSlidingStart, onSlidingComplete }) => {
     const [reduceTransparency, setReduceTransparency] = useState(false);
 
     useEffect(() => {
@@ -666,6 +668,7 @@ export const ProgressBar: React.FC<{
 
     return (
         <View pointerEvents="box-none" style={styles.bottomControls}>
+            {torrentInfoHash && <TorrentPlaybackStats infoHash={torrentInfoHash} />}
             <View pointerEvents="box-none" style={styles.progressContainerWithMargin}>
                 {reduceTransparency ? (
                     <View pointerEvents="box-none" style={[styles.glassContainer, styles.solidGlassSurface]}>

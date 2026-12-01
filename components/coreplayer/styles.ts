@@ -167,6 +167,19 @@ export const styles = StyleSheet.create({
     },
 
     // Progress Bar
+    torrentPlaybackStats: {
+        alignSelf: 'flex-end',
+        color: '#ffffff',
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        marginBottom: 4,
+        marginRight: 10,
+        maxWidth: '100%',
+        textAlign: 'right',
+        fontSize: 12,
+        fontVariant: ['tabular-nums'],
+    },
     progressContainerWithMargin: {
         marginBottom: 15,
         paddingVertical: 6,

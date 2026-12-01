@@ -51,6 +51,7 @@ export const settingsIconColors = {
 } as const;
 
 export const settingsActionBlue = settingsIconColors.action;
+export const progressBlue = settingsActionBlue;
 
 export const systemSelectionBlue = Platform.select({
     ios: Color.ios.systemBlue,

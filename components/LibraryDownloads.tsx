@@ -5,6 +5,7 @@ import { MenuView } from '@expo/ui/community/menu';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Text } from '@vjdev1212/media-ui-kit';
 import LibraryPoster from '@/components/LibraryPoster';
+import { progressBlue } from '@/constants/theme';
 import { rqbitClient, type RqbitTorrent, type RqbitStats } from '@/clients/rqbit';
 import { useTheme } from '@/context/ThemeContext';
 import { showAlert } from '@/utils/platform';
@@ -234,7 +235,7 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
             accessibilityValue={{ min: 0, max: 100, now: Math.round(fraction * 100) }}
             style={{ height: 4, borderRadius: 2, overflow: 'hidden', backgroundColor: colors.borderStrong, marginTop: 4 }}
           >
-            <View style={{ height: '100%', width: `${fraction * 100}%`, backgroundColor: colors.primary }} />
+            <View style={{ height: '100%', width: `${fraction * 100}%`, backgroundColor: progressBlue }} />
           </View>}
           {stats && stats.state !== 'initializing' && <Text style={{ color: colors.textMuted, fontSize: 12, fontVariant: ['tabular-nums'] }}>
             {formatBytes(stats.progress_bytes)} / {formatBytes(stats.total_bytes)} downloaded

@@ -997,6 +997,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
                     {playerState.isReady && (
                         <ProgressBar
+                            torrentInfoHash={torrentInfoHash}
                             currentTime={displayTime}
                             duration={playerState.duration}
                             sliderValue={sliderValue}

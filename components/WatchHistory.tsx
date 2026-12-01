@@ -14,7 +14,7 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
 import LibraryPoster from '@/components/LibraryPoster';
 import type { PlaybackSettings } from '@/components/coreplayer/models';
-import { settingsIconColors } from '@/constants/theme';
+import { progressBlue, settingsIconColors } from '@/constants/theme';
 
 export interface WatchHistoryItem {
   title: string;
@@ -231,7 +231,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                       {year && <Text style={[styles.year, { color: colors.text }]}>{year}</Text>}
                       <View style={styles.progressRow}>
                         <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
-                          <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: colors.primary }]} />
+                          <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: progressBlue }]} />
                         </View>
                         <Text style={[styles.progressPercentage, { color: colors.textMuted }]}>{Math.round(progressPercentage)}%</Text>
                       </View>
@@ -278,7 +278,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                     {year && <Text style={[styles.year, { color: colors.text }]}>{year}</Text>}
                     <View style={styles.progressRow}>
                       <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
-                        <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: colors.primary }]} />
+                        <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: progressBlue }]} />
                       </View>
                       <Text style={[styles.progressPercentage, { color: colors.textMuted }]}>
                         {Math.round(progressPercentage)}%
