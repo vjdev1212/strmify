@@ -437,10 +437,14 @@ const MediaPlayerScreen: React.FC = () => {
       if (torrent) {
         setIsTorrent(true);
         setStatusText('Preparing torrent on this device...');
+        setCurrentTorrentInfoHash(torrentInfoHash(source!) ?? undefined);
         const prepared = await rqbitClient.prepareTorrent(
           source!, fileIdx,
           season ? Number(season) : null,
           episode ? Number(episode) : null,
+          infoHash => {
+            if (request === streamRequest.current) setCurrentTorrentInfoHash(infoHash);
+          },
         );
         if (request !== streamRequest.current) return;
         setCurrentTorrentFileIdx(prepared.fileIdx);
@@ -803,6 +807,7 @@ const MediaPlayerScreen: React.FC = () => {
           videoUrl={videoUrl}
           isLoadingStream={isLoadingStream}
           loadingMessage={statusText}
+          torrentInfoHash={isTorrent ? currentTorrentInfoHash : undefined}
           isTorrent={isTorrent}
           title={title as string}
           back={handleBack}

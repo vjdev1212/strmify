@@ -145,7 +145,7 @@ function RootLayoutNav() {
                     />
                     <Stack.Screen name="settings/addons" options={{ ...screenOptions, title: 'Add-ons', headerTitle: 'Add-ons' }} />
                     <Stack.Screen name="settings/add" options={{ ...screenOptions, title: 'Add Add-on', headerTitle: 'Add Add-on' }} />
-                    <Stack.Screen name="settings/stremioserver" options={{ ...screenOptions, title: 'Torrent downloads', headerTitle: 'Torrent downloads' }} />
+                    <Stack.Screen name="settings/torrent-downloads" options={{ ...screenOptions, title: 'Torrent downloads', headerTitle: 'Torrent downloads' }} />
                     <Stack.Screen name="settings/opensubtitles" options={{ ...screenOptions, title: 'OpenSubtitles', headerTitle: 'OpenSubtitles' }} />
                     <Stack.Screen name="settings/contact" options={{ ...screenOptions, title: 'Contact', headerTitle: 'Contact' }} />
                     <Stack.Screen name="settings/disclaimer" options={{ ...screenOptions, title: 'Disclaimer', headerTitle: 'Disclaimer' }} />

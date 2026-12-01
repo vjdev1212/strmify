@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useTorrentPreparationStats } from '@/hooks/useTorrentPreparationStats';
 import { View, Text, Animated, ActivityIndicator, Image, Platform, PanResponder, Dimensions, AccessibilityInfo } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { NativeButton } from '@vjdev1212/media-ui-kit';
@@ -746,9 +747,11 @@ export const ErrorDisplay: React.FC<{
 export const PlayerLoadingScreen: React.FC<{
     title: string;
     message?: string;
+    torrentInfoHash?: string;
     onBack: () => void;
-}> = ({ title, message, onBack }) => {
+}> = ({ title, message, torrentInfoHash, onBack }) => {
     const { colors } = useTheme();
+    const torrentStats = useTorrentPreparationStats(torrentInfoHash);
 
     return (
         <View style={styles.playerLoadingOverlay} pointerEvents="box-none">
@@ -769,7 +772,7 @@ export const PlayerLoadingScreen: React.FC<{
             <View style={styles.playerLoadingContent}>
                 <ActivityIndicator size="large" color="#FFFFFF" />
                 <Text style={[styles.playerLoadingMessage, { color: '#FFFFFF' }]}>
-                    {message || 'Loading stream. Please wait...'}
+                    {torrentStats || message || 'Loading stream. Please wait...'}
                 </Text>
             </View>
         </View>

@@ -22,7 +22,7 @@ export default function AddAddonScreen() {
   }, [nativeUrl, url]);
 
   const addAddon = async (enteredUrl = url) => {
-    const manifestUrl = enteredUrl.trim().replace(/^stremio:\/\//i, 'https://');
+    const manifestUrl = enteredUrl.trim();
     if (!manifestUrl) {
       showAlert('Manifest URL required', 'Enter the add-on manifest URL to continue.');
       return;
@@ -83,7 +83,7 @@ export default function AddAddonScreen() {
               <NativeText>
                 {loading
                   ? 'Adding add-on…'
-                  : 'Paste an add-on URL ending in manifest.json. Stremio links are supported.'}
+                  : 'Paste an HTTPS add-on URL ending in manifest.json.'}
               </NativeText>
             </FieldGroup.SectionFooter>
           </FieldGroup.Section>

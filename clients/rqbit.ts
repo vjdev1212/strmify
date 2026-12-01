@@ -19,6 +19,7 @@ export interface RqbitStats {
   total_bytes: number;
   finished: boolean;
   error?: string | null;
+  live?: { download_speed: { mbps: number }; upload_speed: { mbps: number } } | null;
 }
 
 interface TorrentDetails {
@@ -194,11 +195,12 @@ class RqbitClient {
     return (result.details.files ?? []).map((file, id) => ({ ...file, id }));
   }
 
-  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null): Promise<{ id: number; fileIdx: number; infoHash: string; url: string }> {
+  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void): Promise<{ id: number; fileIdx: number; infoHash: string; url: string }> {
     return this.serialize(async () => {
       const normalized = normalizeSource(source);
       // Resolve metadata without downloading every episode of a season pack.
       const meta = await this.metadata(normalized);
+      onMetadata?.(meta.details.info_hash);
       const files = (meta.details.files ?? []).map((file, id) => ({ ...file, id }));
       const selected = fileIdx !== undefined && fileIdx >= 0 ? fileIdx : pickTorrentFile(files, season, episode);
       if (!Number.isInteger(selected) || !files.some(file => file.id === selected)) {

@@ -263,7 +263,7 @@ const StreamListScreen = () => {
             if (mounted.current) showAlert(
                 'Download started',
                 'Manage it in Settings > Torrent downloads. Torrent streaming and downloads are foreground-only on iOS and Android. Keep the app open; there is no background download service.',
-                [{ text: 'OK' }, { text: 'View downloads', onPress: () => router.push('/settings/stremioserver') }],
+                [{ text: 'OK' }, { text: 'View downloads', onPress: () => router.push('/settings/torrent-downloads') }],
             );
         } catch {
             if (mounted.current) showAlert('Download failed', 'Unable to start this torrent. Please try again.');

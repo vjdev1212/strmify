@@ -11,7 +11,7 @@ MCP server configuration lives in `.codex/config.toml`. Keep this file token-fre
 
 ## Project Snapshot
 
-Strmify is an Expo Router React Native app targeting iOS and Android; web is not a supported target. It discovers movies and series through TMDB metadata, resolves streams through Stremio-compatible add-ons, supports direct and torrent streams, integrates OpenSubtitles, and offers multiple playback paths including React Native Video, native players, TorrServer/Stremio service URLs, and a custom iOS KSPlayer bridge.
+Strmify is an Expo Router React Native app targeting iOS and Android; web is not a supported target. It discovers movies and series through TMDB metadata, resolves streams through compatible add-ons, supports direct streams and on-device torrent streaming and downloads through embedded rqbit, integrates OpenSubtitles, and offers native playback paths including React Native Video and a custom iOS KSPlayer bridge.
 
 Primary stack:
 
@@ -32,7 +32,7 @@ Primary stack:
 - `components/`: Strmify-specific UI and feature components. Prefer `@vjdev1212/media-ui-kit` for reusable UI shared across apps.
 - `components/coreplayer/`: Shared custom player controls, subtitle handling, stream/audio/subtitle action builders, and playback UI helpers.
 - `components/nativeplayer/` and `components/ksplayer/`: Platform player wrappers.
-- `clients/`: Network clients for Stremio, OpenSubtitles, TorrServer, intro data, and related services.
+- `clients/`: Network clients for rqbit, OpenSubtitles, TorrServer, intro data, and related services.
 - `constants/`: TMDB URL constants and theme tokens.
 - `context/`: App-level React context.
 - `hooks/`: Shared hooks.
@@ -73,7 +73,7 @@ Tests are not required by default. Prefer `npx tsc --noEmit`, targeted builds, a
 
 ## Coding Standards
 
-- Keep TypeScript strict. Avoid `any` unless the upstream API shape is genuinely dynamic; prefer small local types for TMDB, Stremio, OpenSubtitles, and player payloads.
+- Keep TypeScript strict. Avoid `any` unless the upstream API shape is genuinely dynamic; prefer small local types for TMDB, add-ons, rqbit, OpenSubtitles, and player payloads.
 - Use `@/` imports for project modules.
 - Prefer clear names, simple control flow, and small focused helpers. New contributors should be able to trace the feature without hidden magic.
 - Separate concerns: routes coordinate, components render/interact, clients call services, utilities transform data.
@@ -115,9 +115,9 @@ Tests are not required by default. Prefer `npx tsc --noEmit`, targeted builds, a
 ## Streaming And Playback Rules
 
 - Preserve support for both `movie` and `series` content.
-- Preserve Stremio add-on compatibility for manifests and stream endpoints.
+- Preserve add-on protocol compatibility for manifests and stream endpoints.
 - For streams, handle direct URLs, `infoHash`, `magnet`, `magnetLink`, and optional embed fields where existing flows support them.
-- Do not assume torrent streams are playable without a configured Stremio service or TorrServer-compatible endpoint.
+- Resolve torrent streams through the embedded rqbit engine before playback. No external torrent server is required; foreground execution is currently required.
 - For series torrents, maintain season/episode file selection behavior and graceful fallback.
 - Keep subtitle support compatible with OpenSubtitles downloads and direct subtitle URLs.
 - Keep playback errors visible to users through the existing alert/error UI patterns.

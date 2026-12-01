@@ -29,7 +29,7 @@ export const settingsIconColors = {
     addOns: settingsAccent.purple,
     mediaPlayer: settingsAccent.blue,
     appearance: settingsAccent.teal,
-    stremio: settingsAccent.orange,
+    torrentDownloads: settingsAccent.orange,
     subtitles: settingsAccent.teal,
     downloads: settingsAccent.green,
     contact: settingsAccent.orange,

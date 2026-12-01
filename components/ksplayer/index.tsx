@@ -67,6 +67,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     title,
     isLoadingStream = false,
     loadingMessage,
+    torrentInfoHash,
     back: onBack,
     resumePlaybackSettings,
     pictureInPictureEnabled = true,
@@ -954,6 +955,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 <PlayerLoadingScreen
                     title={title}
                     message={loadingMessage}
+                    torrentInfoHash={torrentInfoHash}
                     onBack={handleBack}
                 />
             )}
