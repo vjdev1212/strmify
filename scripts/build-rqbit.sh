@@ -5,7 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODULE="$ROOT/modules/strmify-rqbit"
 MANIFEST="$MODULE/rust/Cargo.toml"
-TOOLCHAIN=1.93.0
+# rqbit's resolved dependencies (including parking_lot) require Rust 1.95.
+TOOLCHAIN=1.95.0
 CARGO_NDK_VERSION=3.5.4
 export CARGO_TARGET_DIR="$MODULE/rust/target"
 PLATFORM="${1:-}"

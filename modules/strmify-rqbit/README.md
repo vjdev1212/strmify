@@ -34,7 +34,7 @@ The embedded Rust crate in [rust](./rust) is part of this module and provides:
 
 From the repository root, run `bash scripts/build-rqbit.sh ios` on macOS with
 Xcode, or `bash scripts/build-rqbit.sh android` with `ANDROID_NDK_HOME` pointing
-to an installed NDK. The script installs Rust 1.93.0 targets and cargo-ndk 3.5.4
+to an installed NDK. The script installs Rust 1.95.0 targets and cargo-ndk 3.5.4
 as needed. Codemagic provisions NDK 27.1.12297006. Run this **before** Expo
 prebuild and CocoaPods dependency installation. Only the library is built;
 the rqbit CLI is never built for iOS.
