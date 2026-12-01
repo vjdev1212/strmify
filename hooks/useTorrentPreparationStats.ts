@@ -33,9 +33,12 @@ export function useTorrentPreparationStats(infoHash?: string): string | undefine
               ? ` (${Math.min(100, Math.max(0, stats.progress_bytes / stats.total_bytes * 100)).toFixed(1)}%)` : '';
             const state = stats.state === 'initializing' ? 'Checking downloaded files' :
               stats.state === 'error' ? 'Torrent error — try another stream' :
-              stats.finished ? 'Download complete • Opening video' :
-              stats.state === 'paused' ? 'Torrent paused' : 'Buffering torrent';
-            text = `${state}\n${bytes(stats.progress_bytes)} / ${bytes(stats.total_bytes)}${percent}`;
+              stats.state === 'paused' ? 'Torrent paused' :
+              stats.total_bytes === 0 ? 'Streaming on demand' :
+              stats.finished ? 'Download complete • Opening video' : 'Buffering torrent';
+            text = stats.total_bytes === 0
+              ? `${state}\n${bytes((stats.file_progress ?? []).reduce((sum, value) => sum + value, 0))} cached`
+              : `${state}\n${bytes(stats.progress_bytes)} / ${bytes(stats.total_bytes)}${percent}`;
             if (stats.live) {
               text += `\nDownload ${bytes(stats.live.download_speed.mbps * 1024 ** 2)}/s • Upload ${bytes(stats.live.upload_speed.mbps * 1024 ** 2)}/s`;
             }

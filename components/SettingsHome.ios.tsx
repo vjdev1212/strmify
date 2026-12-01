@@ -22,7 +22,6 @@ type SettingsRoute =
   | '/settings/mediaplayer'
   | '/settings/appearance'
   | '/settings/home'
-  | '/settings/torrent-downloads'
   | '/settings/opensubtitles'
   | '/settings/downloads'
   | '/settings/contact'
@@ -50,7 +49,6 @@ const settingsSections: {
     {
       title: 'Integrations',
       items: [
-        { title: 'Torrent downloads', route: '/settings/torrent-downloads', icon: 'arrow.down.circle', color: settingsIconColors.torrentDownloads },
         { title: 'OpenSubtitles', route: '/settings/opensubtitles', icon: 'captions.bubble', color: settingsIconColors.subtitles },
       ],
     },

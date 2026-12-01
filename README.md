@@ -149,7 +149,11 @@ Strmify addons provide streaming sources for movies and series through a standar
 
 #### 1. Torrent Streams
 
-Torrent streams use the embedded rqbit engine. Open Settings > Torrent downloads to manage downloaded files; no server URL is required.
+Torrent streams use the embedded rqbit engine; no server URL is required. Playback-only torrents have an empty download selection: rqbit fetches pieces requested by active HTTP streams, with its streaming read-ahead, instead of scheduling the whole movie or episode as a download. Cached pieces remain on disk when you leave playback, switch streams, or encounter a playback error. Idle playback-only torrents are paused, and active cached streams pause when the app leaves the foreground and resume when it returns. Explicit downloads remain separate and keep their selected files.
+
+Streaming still transfers data and writes cached pieces to disk. This is on-demand downloading, not a size-limited rolling cache: watching the whole video can eventually cache the whole file, and a player reading ahead can request additional data. Returning can reuse cached pieces, but seeks, missing pieces, peer availability, and reconnection can still require buffering. After a force-close, idle cached torrents are paused the next time a torrent is prepared. Existing torrent downloads are managed in Library > Downloads, marked with a download icon; playback-only caches are not shown there. There is no standalone torrent download screen.
+
+The Library has Downloads, Continue Watching, and Watchlists tabs. Clear All is available only in Continue Watching and clears watch history after confirmation; downloads and watchlists are unchanged.
 
 **Required Properties:**
 

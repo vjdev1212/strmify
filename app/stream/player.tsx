@@ -8,11 +8,12 @@ import {
 import { showAlert } from "@/utils/platform";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Linking, View, Text, StyleSheet, StatusBar, Pressable } from "react-native";
+import { AppState, Platform, Linking, View, Text, StyleSheet, StatusBar, Pressable } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { rqbitClient, torrentInfoHash, torrentSource } from "@/clients/rqbit";
+import { samePlaybackMedia } from '@/utils/PlaybackResume';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
 interface PlaybackPositionEvent {
@@ -241,6 +242,14 @@ const MediaPlayerScreen: React.FC = () => {
   const [currentTorrentFileIdx, setCurrentTorrentFileIdx] = useState<number | undefined>();
   const [currentTorrentInfoHash, setCurrentTorrentInfoHash] = useState<string>();
   const streamRequest = useRef(0);
+  const releaseTorrent = useRef<(() => Promise<void>) | null>(null);
+  const clearPlaybackTorrent = () => {
+    const release = releaseTorrent.current;
+    releaseTorrent.current = null;
+    if (release) void release().catch(() => {
+      showAlert('Torrent cache', 'Unable to pause the cached stream. It will be retried when you next prepare a torrent.');
+    });
+  };
 
 
   const [currentPlayerType, setCurrentPlayerType] = useState<"native" | "ksplayer">(
@@ -251,6 +260,17 @@ const MediaPlayerScreen: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [returnCountdown, setReturnCountdown] = useState<number | null>(null);
   const navigation = useNavigation();
+
+  useEffect(() => {
+    const update = (state: string | null | undefined) => {
+      void rqbitClient.setPlaybackActive(state === 'active').catch(() => {
+        showAlert('Torrent cache', 'Unable to update the torrent playback session. Return to the stream list and retry.');
+      });
+    };
+    update(AppState.currentState);
+    const subscription = AppState.addEventListener('change', update);
+    return () => subscription.remove();
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -371,6 +391,7 @@ const MediaPlayerScreen: React.FC = () => {
     return () => {
       cancelled = true;
       streamRequest.current += 1;
+      clearPlaybackTorrent();
       navigation.setOptions({ gestureEnabled: true });
     };
   }, []);
@@ -418,6 +439,7 @@ const MediaPlayerScreen: React.FC = () => {
     const streamsToUse = streamList || streams;
     if (!streamsToUse[streamIndex]) return;
     const request = ++streamRequest.current;
+    clearPlaybackTorrent();
 
     setIsLoadingStream(true);
     setStreamError('');
@@ -445,8 +467,15 @@ const MediaPlayerScreen: React.FC = () => {
           infoHash => {
             if (request === streamRequest.current) setCurrentTorrentInfoHash(infoHash);
           },
+          true,
         );
-        if (request !== streamRequest.current) return;
+        if (request !== streamRequest.current) {
+          void prepared.release().catch(() => {
+            showAlert('Torrent cache', 'The cached stream could not be paused. It will be retried on the next torrent preparation.');
+          });
+          return;
+        }
+        releaseTorrent.current = prepared.release;
         setCurrentTorrentFileIdx(prepared.fileIdx);
         setCurrentTorrentInfoHash(prepared.infoHash);
         finalVideoUrl = prepared.url;
@@ -484,14 +513,8 @@ const MediaPlayerScreen: React.FC = () => {
       let videoUrl: string = url || '';
 
       if (torrent) {
-        if (Platform.OS === 'ios') {
-          showAlert('Torrent Playback', 'Play torrents inside Strmify on iOS. Switching to another app can suspend the on-device torrent engine.');
-          return;
-        }
-        setStatusText('Preparing torrent on this device...');
-        videoUrl = (await rqbitClient.prepareTorrent(
-          source!, fileIdx, season ? Number(season) : null, episode ? Number(episode) : null,
-        )).url;
+        showAlert('Torrent Playback', 'Play torrents inside Strmify so streaming can pause when the app leaves the foreground.');
+        return;
       }
 
       if (!videoUrl) {
@@ -537,6 +560,7 @@ const MediaPlayerScreen: React.FC = () => {
   };
 
   const handlePlaybackError = (event: PlaybackErrorEvent) => {
+    clearPlaybackTorrent();
     const errorMessage = getPlaybackErrorMessage(event);
     console.warn('Playback failed:', {
       player: currentPlayerType,
@@ -678,7 +702,7 @@ const MediaPlayerScreen: React.FC = () => {
       const existingHistoryJson = storageService.getItem(WATCH_HISTORY_KEY);
       let history: WatchHistoryItem[] = existingHistoryJson ? JSON.parse(existingHistoryJson) : [];
       const existingIndex = history.findIndex(item =>
-        item.imdbid === imdbid && item.type === type && item.season === season && item.episode === episode
+        samePlaybackMedia(item, { imdbid, tmdbid, type, season, episode })
       );
 
       if (elapsedSeconds <= 1) {
@@ -702,7 +726,7 @@ const MediaPlayerScreen: React.FC = () => {
 
       if (isCompleted) {
         history = history.filter(item =>
-          !(item.imdbid === imdbid && item.type === type && item.season === season && item.episode === episode)
+          !samePlaybackMedia(item, { imdbid, tmdbid, type, season, episode })
         );
         storageService.setItem(WATCH_HISTORY_KEY, JSON.stringify(history));
         return;
@@ -752,6 +776,8 @@ const MediaPlayerScreen: React.FC = () => {
         history.unshift(historyItem);
       }
 
+      // Collapse older stream-specific duplicates into the just-saved media entry.
+      history = history.filter((item, index) => index === 0 || !samePlaybackMedia(item, { imdbid, tmdbid, type, season, episode }));
       if (history.length > MAX_HISTORY_ITEMS) {
         history = history.slice(0, MAX_HISTORY_ITEMS);
       }

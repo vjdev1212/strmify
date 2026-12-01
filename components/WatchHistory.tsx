@@ -42,13 +42,14 @@ type PersistedWatchHistoryItem = WatchHistoryItem & {
 interface WatchHistoryProps {
   onItemSelect: (item: WatchHistoryItem) => void;
   type: 'all' | 'movie' | 'series';
+  emptyMessage?: string;
 }
 
 const isValidWatchHistoryItem = (item: WatchHistoryItem): boolean =>
   Number.isFinite(item.positionSeconds) &&
   item.positionSeconds > 0;
 
-const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
+const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMessage }) => {
   const { colors, colorScheme } = useTheme();
   const [history, setHistory] = useState<WatchHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -147,7 +148,13 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
     }
   }, [onItemSelect, removeHistoryItem]);
 
-  if (isLoading || history.length === 0) return null;
+  if (isLoading) return null;
+  if (history.length === 0) return emptyMessage ? (
+    <View style={{ padding: 32, alignItems: 'center', gap: 12 }}>
+      <Ionicons name="time-outline" size={40} color={colors.textMuted} />
+      <Text style={{ color: colors.textMuted }}>{emptyMessage}</Text>
+    </View>
+  ) : null;
 
   return (
     <View style={styles.section}>

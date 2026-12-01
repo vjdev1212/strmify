@@ -19,8 +19,14 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
 import { PosterArtwork } from '@vjdev1212/media-ui-kit';
 import { spacing, typography } from '@/constants/theme';
+import { SegmentedControl } from '@expo/ui/community/segmented-control';
+import LibraryDownloads from '@/components/LibraryDownloads';
+import { StorageKeys, storageService } from '@/utils/StorageService';
+import { showAlert } from '@/utils/platform';
 
-type LibrarySection = 'all' | 'continue' | 'watchlists' | 'watched';
+const libraryTabs = ['Continue', 'Downloads', 'Watchlists'];
+type LibrarySection = 'downloads' | 'continue' | 'watchlists';
+const librarySections: LibrarySection[] = ['continue', 'downloads', 'watchlists'];
 
 const LibraryScreen: React.FC = () => {
   const { colors, colorScheme } = useTheme();
@@ -28,7 +34,8 @@ const LibraryScreen: React.FC = () => {
   const [allWatched, setAllWatched] = useState<LibraryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeSection, setActiveSection] = useState<LibrarySection>('all');
+  const [activeSection, setActiveSection] = useState<LibrarySection>('continue');
+  const [historyRevision, setHistoryRevision] = useState(0);
 
   const animatedValues = useRef(new Map<string, Animated.Value>()).current;
   const touchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
@@ -83,7 +90,22 @@ const LibraryScreen: React.FC = () => {
 
   const onRefresh = () => {
     setRefreshing(true);
+    setHistoryRevision(value => value + 1);
     loadLibrary();
+  };
+
+  const clearContinueWatching = () => {
+    showAlert('Clear Continue Watching?', 'This removes all watch history. Your watchlists and downloads will not be changed.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear All', style: 'destructive', onPress: () => {
+        try {
+          storageService.removeItem(StorageKeys.WATCH_HISTORY_KEY);
+          setHistoryRevision(value => value + 1);
+        } catch {
+          showAlert('Continue Watching', 'Unable to clear watch history. Please retry.');
+        }
+      } },
+    ]);
   };
 
   const getAnimatedValue = (key: string) => {
@@ -312,29 +334,21 @@ const LibraryScreen: React.FC = () => {
       );
     }
 
-    const libraryItems = activeSection === 'watchlists'
-      ? allUnwatched
-      : activeSection === 'watched'
-        ? allWatched
-        : activeSection === 'all'
-          ? [...allUnwatched, ...allWatched]
-          : [];
-    const isAll = activeSection === 'all';
+    const libraryItems = activeSection === 'watchlists' ? [...allUnwatched, ...allWatched] : [];
     const isContinueWatching = activeSection === 'continue';
-    const shouldShowHistory = isAll || isContinueWatching;
-    const hasItems = isAll || isContinueWatching || libraryItems.length > 0;
+    const hasItems = isContinueWatching || libraryItems.length > 0;
 
     return (
       <View style={styles.librarySections}>
-        {shouldShowHistory && <WatchHistory onItemSelect={handleWatchHistoryItemSelect} type="all" />}
+        {isContinueWatching && <WatchHistory key={historyRevision} onItemSelect={handleWatchHistoryItemSelect} type="all" emptyMessage="No videos in Continue Watching" />}
         {!hasItems ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="albums-outline" size={80} color={colors.primary} />
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {activeSection === 'watchlists' ? 'Your Watchlist is Empty' : 'No Completed Items'}
+              Your Watchlist is Empty
             </Text>
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-              {activeSection === 'watchlists' ? 'Add movies and TV shows to your library to watch later' : 'Watched items will appear here'}
+              Add movies and TV shows to your library to watch later
             </Text>
           </View>
         ) : (
@@ -354,9 +368,22 @@ const LibraryScreen: React.FC = () => {
     );
   };
 
+  const tabNavigation = <View style={{ paddingHorizontal: spacing.md, paddingVertical: 12 }}>
+    <SegmentedControl
+      values={libraryTabs}
+      selectedIndex={librarySections.indexOf(activeSection)}
+      onChange={event => {
+        const section = librarySections[event.nativeEvent.selectedSegmentIndex];
+        if (section) setActiveSection(section);
+      }}
+      appearance={colorScheme}
+      style={{ minHeight: 44 }}
+    />
+  </View>;
+
   return (
     <>
-      <ScrollView
+      {activeSection === 'downloads' ? <LibraryDownloads header={tabNavigation} /> : <ScrollView
         style={styles.container}
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -369,36 +396,12 @@ const LibraryScreen: React.FC = () => {
           />
         }
       >
+        {tabNavigation}
         {renderContent()}
         <BottomSpacing space={100} />
-      </ScrollView>
+      </ScrollView>}
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon="line.3.horizontal.decrease" title="Filter Library">
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'all'}
-            onPress={() => setActiveSection('all')}
-          >
-            All
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'continue'}
-            onPress={() => setActiveSection('continue')}
-          >
-            Continue Watching
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'watchlists'}
-            onPress={() => setActiveSection('watchlists')}
-          >
-            Watchlists
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'watched'}
-            onPress={() => setActiveSection('watched')}
-          >
-            Completed
-          </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
+        {activeSection === 'continue' && <Stack.Toolbar.Button onPress={clearContinueWatching}>Clear All</Stack.Toolbar.Button>}
       </Stack.Toolbar>
     </>
   );

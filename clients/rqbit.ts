@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
+import { StorageKeys, storageService } from '@/utils/StorageService';
 
 export interface TorrentFile {
   id: number;
@@ -15,9 +16,12 @@ export interface RqbitTorrent {
 
 export interface RqbitStats {
   state: string;
+  initializing_paused?: boolean;
   progress_bytes: number;
+  uploaded_bytes?: number;
   total_bytes: number;
   finished: boolean;
+  file_progress?: number[];
   error?: string | null;
   live?: { download_speed: { mbps: number }; upload_speed: { mbps: number } } | null;
 }
@@ -111,6 +115,87 @@ export function pickTorrentFile(
 class RqbitClient {
   private starting: Promise<string> | null = null;
   private mutations: Promise<unknown> = Promise.resolve();
+  private playbackUsers = new Map<string, number>();
+  private playbackActive = true;
+
+  private temporaryHashes(): string[] {
+    const stored = storageService.getItem(StorageKeys.TEMPORARY_TORRENTS_KEY);
+    if (!stored) return [];
+    const hashes: unknown = JSON.parse(stored);
+    if (!Array.isArray(hashes) || !hashes.every(hash => typeof hash === 'string' && /^[a-f\d]{40}$/.test(hash))) {
+      throw new Error('Cached torrent records are invalid. Please restart Strmify.');
+    }
+    return hashes;
+  }
+
+  private markTemporary(hash: string, temporary: boolean): void {
+    const hashes = this.temporaryHashes().filter(value => value !== hash);
+    if (temporary) hashes.push(hash);
+    storageService.setItem(StorageKeys.TEMPORARY_TORRENTS_KEY, JSON.stringify(hashes));
+  }
+
+  private async pauseIdleStreams(): Promise<void> {
+    const hashes = this.temporaryHashes().filter(hash => !this.playbackUsers.has(hash));
+    if (!hashes.length) return;
+    const torrents = await this.listTorrents();
+    for (const hash of hashes) {
+      if (torrents.some(torrent => torrent.info_hash === hash)) {
+        const stats = await this.request<RqbitStats>(`/torrents/${hash}/stats/v1`);
+        // Pausing an integrity check leaves it in initializing indefinitely.
+        // With no normal files selected, finishing the check cannot queue a download.
+        if (stats.state === 'live') await this.request(`/torrents/${hash}/pause`, { method: 'POST' });
+      }
+    }
+  }
+
+  setPlaybackActive(active: boolean): Promise<void> {
+    this.playbackActive = active;
+    return this.serialize(async () => {
+      const cached = new Set(this.temporaryHashes());
+      for (const hash of this.playbackUsers.keys()) {
+        if (!cached.has(hash)) continue;
+        const stats = await this.request<RqbitStats>(`/torrents/${hash}/stats/v1`);
+        if (this.playbackActive && (stats.state === 'paused' || (stats.state === 'initializing' && stats.initializing_paused))) {
+          await this.request(`/torrents/${hash}/start`, { method: 'POST' });
+        } else if (!this.playbackActive && stats.state === 'live') {
+          await this.request(`/torrents/${hash}/pause`, { method: 'POST' });
+        }
+      }
+    });
+  }
+
+  private async waitUntilInitialized(id: number, resumePausedCheck = true): Promise<RqbitStats> {
+    const deadline = Date.now() + 120000;
+    let resumedCheck = false;
+    while (true) {
+      const stats = await this.getStats(id);
+      if (stats.state === 'error') {
+        throw new Error('Unable to check cached torrent data. Check free storage and try another stream.');
+      }
+      if (stats.state !== 'initializing') return stats;
+      // A paused check never transitions to the paused state by itself.
+      // /start clears the pause request and restarts the integrity check.
+      if (resumePausedCheck && stats.initializing_paused && !resumedCheck) {
+        await this.request(`/torrents/${id}/start`, { method: 'POST' });
+        resumedCheck = true;
+      }
+      if (Date.now() >= deadline) throw new Error('Checking cached torrent data timed out. Please retry.');
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
+
+  private playbackRelease(hash: string): () => Promise<void> {
+    this.playbackUsers.set(hash, (this.playbackUsers.get(hash) ?? 0) + 1);
+    let released = false;
+    return () => this.serialize(async () => {
+      if (released) return;
+      released = true;
+      const remaining = (this.playbackUsers.get(hash) ?? 1) - 1;
+      if (remaining > 0) this.playbackUsers.set(hash, remaining);
+      else this.playbackUsers.delete(hash);
+      await this.pauseIdleStreams();
+    });
+  }
 
   private start(): Promise<string> {
     if (!this.starting) {
@@ -164,6 +249,12 @@ class RqbitClient {
     return result.torrents;
   }
 
+  async listDownloads(signal?: AbortSignal): Promise<RqbitTorrent[]> {
+    const torrents = await this.listTorrents(signal);
+    const temporary = new Set(this.temporaryHashes());
+    return torrents.filter(torrent => !temporary.has(torrent.info_hash));
+  }
+
   getStats(id: number, signal?: AbortSignal): Promise<RqbitStats> {
     return this.request(`/torrents/${id}/stats/v1`, { signal });
   }
@@ -195,8 +286,9 @@ class RqbitClient {
     return (result.details.files ?? []).map((file, id) => ({ ...file, id }));
   }
 
-  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void): Promise<{ id: number; fileIdx: number; infoHash: string; url: string }> {
+  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void, temporary = false): Promise<{ id: number; fileIdx: number; fileLength: number; infoHash: string; url: string; release: () => Promise<void> }> {
     return this.serialize(async () => {
+      await this.pauseIdleStreams();
       const normalized = normalizeSource(source);
       // Resolve metadata without downloading every episode of a season pack.
       const meta = await this.metadata(normalized);
@@ -212,26 +304,51 @@ class RqbitClient {
         id = existing.id;
         const details = await this.request<TorrentDetails>(`/torrents/${id}`);
         const included = (details.files ?? []).flatMap((file, index) => file.included ? [index] : []);
-        // Preserve files already being downloaded when another episode is selected.
-        if (!included.includes(selected)) {
+        const streamOnly = temporary && this.temporaryHashes().includes(meta.details.info_hash);
+        await this.waitUntilInitialized(id);
+        // Empty selection disables the normal full-file queue; active HTTP streams
+        // still request their read-ahead pieces through rqbit's streaming scheduler.
+        if (streamOnly || (!temporary && !included.includes(selected))) {
           await this.request(`/torrents/${id}/update_only_files`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ only_files: [...new Set([...included, selected])] }),
+            body: JSON.stringify({ only_files: streamOnly ? [] : [...new Set([...included, selected])] }),
           });
         }
         const stats = await this.getStats(id);
-        if (stats.state === 'paused' || stats.state === 'error') {
+        if ((!streamOnly || this.playbackActive) && (stats.state === 'paused' || stats.state === 'error')) {
           await this.request(`/torrents/${id}/start`, { method: 'POST' });
+        } else if (streamOnly && !this.playbackActive && stats.state !== 'paused') {
+          await this.request(`/torrents/${id}/pause`, { method: 'POST' });
         }
       } else {
+        if (temporary) this.markTemporary(meta.details.info_hash, true);
+        // rqbit's HTTP add API does not expose AddTorrentOptions.paused.
+        // Clear the initial selection as soon as initialization finishes.
         const added = await this.request<AddResponse>(`/torrents?is_url=true&overwrite=true&only_files=${selected}&sub_folder=${encodeURIComponent(meta.details.info_hash)}`, {
           method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: normalized,
         }, 120000);
         if (added.id == null) throw new Error('The torrent could not be added.');
         id = added.id;
+        if (temporary) {
+          await this.waitUntilInitialized(id, false);
+          await this.request(`/torrents/${id}/update_only_files`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ only_files: [] }),
+          });
+          // Updating the selection can itself transition a paused torrent to live.
+          const stats = await this.getStats(id);
+          if (this.playbackActive && stats.state === 'paused') {
+            await this.request(`/torrents/${id}/start`, { method: 'POST' });
+          } else if (!this.playbackActive && stats.state !== 'paused') {
+            await this.request(`/torrents/${id}/pause`, { method: 'POST' });
+          }
+        }
       }
       const base = await this.start();
-      return { id, fileIdx: selected, infoHash: meta.details.info_hash, url: `${base}/torrents/${id}/stream/${selected}` };
+      // Promote only after the selected download has been successfully configured.
+      if (!temporary) this.markTemporary(meta.details.info_hash, false);
+      const release = temporary ? this.playbackRelease(meta.details.info_hash) : async () => {};
+      return { id, fileIdx: selected, fileLength: files.find(file => file.id === selected)!.length, infoHash: meta.details.info_hash, url: `${base}/torrents/${id}/stream/${selected}`, release };
     });
   }
 

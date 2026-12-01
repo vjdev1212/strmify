@@ -213,13 +213,17 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         lastKnownTimeRef.current = playerState.currentTime;
     }, [playerState.currentTime]);
 
-    // Cleanup
+    const progressOnUnmountRef = useRef({ updateProgress, duration: playerState.duration });
+    progressOnUnmountRef.current = { updateProgress, duration: playerState.duration };
+
+    // Callback or duration changes must not cancel the active seek-unlock timer.
     useEffect(() => {
         return () => {
-            if (updateProgress) {
-                updateProgress({
+            const latest = progressOnUnmountRef.current;
+            if (latest.updateProgress) {
+                latest.updateProgress({
                     positionSeconds: lastKnownTimeRef.current,
-                    durationSeconds: playerState.duration,
+                    durationSeconds: latest.duration,
                     playbackSettings: playbackSettingsRef.current
                 });
             }
@@ -231,7 +235,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 clearInterval(progressUpdateTimerRef.current);
             }
         };
-    }, [clearAllTimers, updateProgress, playerState.duration]);
+    }, [clearAllTimers]);
 
     // Load custom subtitles (OpenSubtitles)
     useEffect(() => {
