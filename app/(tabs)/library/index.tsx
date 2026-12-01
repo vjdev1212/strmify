@@ -2,7 +2,6 @@ import React, { useState, useCallback, useRef } from 'react';
 import {
   ScrollView,
   Pressable,
-  Image,
   StyleSheet,
   Animated,
   RefreshControl,
@@ -17,12 +16,13 @@ import { LibraryItem, libraryService } from '@/utils/LibraryService';
 import { BottomSpacing } from '@vjdev1212/media-ui-kit';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
-import { PosterArtwork } from '@vjdev1212/media-ui-kit';
+import LibraryPoster from '@/components/LibraryPoster';
 import { spacing, typography } from '@/constants/theme';
 import { SegmentedControl } from '@expo/ui/community/segmented-control';
 import LibraryDownloads from '@/components/LibraryDownloads';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import { showAlert } from '@/utils/platform';
+import { rqbitClient } from '@/clients/rqbit';
 
 const libraryTabs = ['Continue', 'Downloads', 'Watchlists'];
 type LibrarySection = 'downloads' | 'continue' | 'watchlists';
@@ -36,6 +36,28 @@ const LibraryScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [activeSection, setActiveSection] = useState<LibrarySection>('continue');
   const [historyRevision, setHistoryRevision] = useState(0);
+  const [clearingCache, setClearingCache] = useState(false);
+  const clearingCacheRef = useRef(false);
+
+  const clearPlaybackCache = () => {
+    if (clearingCacheRef.current) return;
+    showAlert('Clear playback cache?', 'Remove inactive torrent playback caches? Saved downloads, watchlists, and watch history are kept. Cleared video data must be fetched again to watch it.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear Cache', style: 'destructive', onPress: () => {
+        if (clearingCacheRef.current) return;
+        clearingCacheRef.current = true;
+        setClearingCache(true);
+        void rqbitClient.clearPlaybackCache().then(result => {
+          showAlert('Playback cache', `${result.cleared} cached torrent(s) removed.${result.skipped ? ` ${result.skipped} protected or unavailable cache(s) skipped.` : ''}${result.failed ? ` ${result.failed} could not be removed. Please retry.` : ''} Saved downloads were kept.`);
+        }).catch(() => {
+          showAlert('Playback cache', 'Unable to clear playback cache. Saved downloads were kept. Please retry.');
+        }).finally(() => {
+          clearingCacheRef.current = false;
+          setClearingCache(false);
+        });
+      } },
+    ]);
+  };
 
   const animatedValues = useRef(new Map<string, Animated.Value>()).current;
   const touchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
@@ -203,7 +225,6 @@ const LibraryScreen: React.FC = () => {
         id: 'remove',
         title: 'Remove',
         image: 'trash',
-        imageColor: colors.danger,
         attributes: { destructive: true },
       },
     ];
@@ -232,17 +253,7 @@ const LibraryScreen: React.FC = () => {
         }}
       >
         <View style={[styles.imageContainer, { width: POSTER_WIDTH, height: POSTER_HEIGHT, backgroundColor: colors.background }]}>
-          <PosterArtwork key={item.backdrop || item.poster} style={styles.artworkFrame} borderRadius={10}>
-            {(onImageLoad) => (
-              <Image
-                source={{ uri: item.backdrop || item.poster }}
-                onLoad={onImageLoad}
-                resizeMethod="resize"
-                style={styles.backdrop}
-                resizeMode="cover"
-              />
-            )}
-          </PosterArtwork>
+          <LibraryPoster uri={item.backdrop || item.poster} borderRadius={10} />
         </View>
         <View style={styles.infoContainer}>
           <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
@@ -300,7 +311,6 @@ const LibraryScreen: React.FC = () => {
                           ? 'eye-outline'
                           : 'eye-off-outline',
                     titleColor: id === 'remove' ? colors.danger : undefined,
-                    iconColor: id === 'remove' ? colors.danger : undefined,
                   }))}
                   onPressAction={(actionId) => void handleLibraryMenuAction(item, itemKey, actionId)}
                 >
@@ -340,7 +350,7 @@ const LibraryScreen: React.FC = () => {
 
     return (
       <View style={styles.librarySections}>
-        {isContinueWatching && <WatchHistory key={historyRevision} onItemSelect={handleWatchHistoryItemSelect} type="all" emptyMessage="No videos in Continue Watching" />}
+        {isContinueWatching && <WatchHistory key={historyRevision} onItemSelect={handleWatchHistoryItemSelect} type="all" coloredActions={false} emptyMessage="No videos in Continue Watching" />}
         {!hasItems ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="albums-outline" size={80} color={colors.primary} />
@@ -402,6 +412,7 @@ const LibraryScreen: React.FC = () => {
       </ScrollView>}
       <Stack.Toolbar placement="right">
         {activeSection === 'continue' && <Stack.Toolbar.Button onPress={clearContinueWatching}>Clear All</Stack.Toolbar.Button>}
+        {activeSection === 'downloads' && <Stack.Toolbar.Button disabled={clearingCache} onPress={clearPlaybackCache}>{clearingCache ? 'Clearing…' : 'Clear Cache'}</Stack.Toolbar.Button>}
       </Stack.Toolbar>
     </>
   );

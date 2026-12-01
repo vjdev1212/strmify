@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { StorageKeys, storageService } from '@/utils/StorageService';
+import { getDownloadMetadata } from '@/utils/DownloadMetadata';
 
 export interface TorrentFile {
   id: number;
@@ -146,6 +147,36 @@ class RqbitClient {
         if (stats.state === 'live') await this.request(`/torrents/${hash}/pause`, { method: 'POST' });
       }
     }
+  }
+
+  clearPlaybackCache(): Promise<{ cleared: number; skipped: number; failed: number }> {
+    return this.serialize(async () => {
+      const hashes = this.temporaryHashes();
+      const result = { cleared: 0, skipped: 0, failed: 0 };
+      if (!hashes.length) return result;
+      const savedDownloads = new Set(getDownloadMetadata().map(item => item.infoHash));
+      const torrents = await this.listTorrents();
+      for (const hash of hashes) {
+        // Never infer ownership from filenames or delete outside rqbit's managed files.
+        if (this.playbackUsers.has(hash) || savedDownloads.has(hash)) {
+          result.skipped++;
+          continue;
+        }
+        if (!torrents.some(torrent => torrent.info_hash === hash)) {
+          result.skipped++;
+          continue;
+        }
+        try {
+          await this.request(`/torrents/${hash}/delete`, { method: 'POST' });
+          this.markTemporary(hash, false);
+          result.cleared++;
+        } catch {
+          // Keep failed entries recorded so the user can retry cleanup safely.
+          result.failed++;
+        }
+      }
+      return result;
+    });
   }
 
   setPlaybackActive(active: boolean): Promise<void> {

@@ -155,6 +155,8 @@ Streaming still transfers data and writes cached pieces to disk. This is on-dema
 
 The Library has Downloads, Continue Watching, and Watchlists tabs. Clear All is available only in Continue Watching and clears watch history after confirmation; downloads and watchlists are unchanged.
 
+Library > Downloads > Clear Cache removes inactive torrent playback caches after confirmation. Active playback and explicit downloads are protected. Watch history, watchlists, direct-file downloads, and poster caches are unchanged. Removed playback data must be fetched again from peers; failed cleanup can be retried.
+
 **Required Properties:**
 
 | Property | Type | Description |
@@ -186,6 +188,10 @@ The Library has Downloads, Continue Watching, and Watchlists tabs. Clear All is 
 #### 2. Direct Streams
 
 Direct HTTP/HTTPS streaming URLs.
+
+Use Download in a stream's action menu to save a direct video file or a torrent. Downloads appear in Library > Downloads with artwork, episode details, progress, and playback using the shared movie/episode watch position. Direct-file downloads show Play and Start from Beginning only after completion, when playback uses the local file; unfinished direct-download rows cannot be opened for playback. Torrent downloads can still play while downloading. Direct-file transfers pause when the app leaves the foreground; resume them from the download menu. If the source or operating system cannot resume a partial transfer, retrying may restart it. Interrupted downloads remain listed after an app restart.
+
+HLS (`.m3u8`), DASH (`.mpd`), embedded web pages, and DRM-protected offline media are not supported as direct-file downloads. Direct-file progress shows received bytes and download speed; it does not upload data.
 
 **Required Properties:**
 

@@ -1,16 +1,32 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { AppState, FlatList, Image, Pressable, View } from 'react-native';
+import { AppState, FlatList, Pressable, View } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
 import { MenuView } from '@expo/ui/community/menu';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, PosterArtwork, Text } from '@vjdev1212/media-ui-kit';
+import { ActivityIndicator, Text } from '@vjdev1212/media-ui-kit';
+import LibraryPoster from '@/components/LibraryPoster';
 import { rqbitClient, type RqbitTorrent, type RqbitStats } from '@/clients/rqbit';
 import { useTheme } from '@/context/ThemeContext';
 import { showAlert } from '@/utils/platform';
 import { getDownloadMetadata, removeDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
 import { getPlaybackResume } from '@/utils/PlaybackResume';
+import { directDownloads, type DirectDownload } from '@/clients/directDownloads';
 
-type Download = RqbitTorrent & { stats?: RqbitStats; metadata?: DownloadMetadata };
+type Download = RqbitTorrent & { stats?: RqbitStats; metadata?: DownloadMetadata; direct?: DirectDownload };
+
+const POSTER_HEIGHT = 132;
+
+function directRows(): Download[] {
+  return directDownloads.list().map(record => ({
+    id: record.id, info_hash: `direct:${record.id}`, name: record.title, direct: record,
+    metadata: { ...record, infoHash: `direct:${record.id}`, fileIdx: 0 },
+    stats: {
+      state: record.state === 'downloading' ? 'live' : record.state === 'completed' ? 'paused' : record.state,
+      finished: record.state === 'completed', progress_bytes: record.bytes, total_bytes: record.total,
+      live: record.state === 'downloading' ? { download_speed: { mbps: record.speed / 1024 ** 2 }, upload_speed: { mbps: 0 } } : null,
+    },
+  }));
+}
 
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0 B';
@@ -25,16 +41,24 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<number>();
+  const [openingPlayback, setOpeningPlayback] = useState(false);
+  const playbackPending = useRef(false);
+  const deleting = useRef<number | undefined>(undefined);
   const refreshRef = useRef<() => void>(() => {});
   const active = useRef(false);
   const mutation = useRef(false);
 
   useFocusEffect(useCallback(() => {
     active.current = true;
+    if (!playbackPending.current) setOpeningPlayback(false);
+    if (!mutation.current) setBusy(undefined);
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     let pending = false;
+    const unsubscribe = directDownloads.subscribe(() => {
+      if (!disposed) setItems(previous => [...directRows(), ...previous.filter(item => !item.direct)]);
+    });
     const refresh = async () => {
       if (disposed || pending || mutation.current || AppState.currentState !== 'active') return;
       pending = true;
@@ -42,9 +66,12 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       controller = new AbortController();
       const signal = controller.signal;
       try {
+        // Local files stay visible even if the torrent engine is unavailable.
+        const local = directRows();
+        if (!disposed) setItems(previous => [...local, ...previous.filter(item => !item.direct)]);
         const torrents = await rqbitClient.listDownloads(signal);
         const metadata = getDownloadMetadata();
-        const next: Download[] = [];
+        const next: Download[] = [...local];
         for (let start = 0; start < torrents.length; start += 4) {
           if (signal.aborted) return;
           const batch = torrents.slice(start, start + 4);
@@ -57,11 +84,11 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
           });
         }
         if (!disposed) {
-          setItems(next);
+          setItems([...directRows(), ...next.filter(item => !item.direct)]);
           setError(next.some(item => !item.stats) ? 'Some download progress is unavailable. Pull to retry.' : '');
         }
       } catch {
-        if (!disposed) setError('Unable to load downloads. Pull to retry.');
+        if (!disposed) setError('Unable to load torrent downloads. Direct-file downloads remain available. Pull to retry.');
       } finally {
         pending = false;
         if (!disposed) {
@@ -82,20 +109,47 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       controller?.abort();
       clearTimeout(timer);
       subscription.remove();
+      unsubscribe();
     };
   }, []));
 
   const action = async (item: Download, selected: string) => {
-    if (mutation.current) return;
-    mutation.current = true;
-    setBusy(item.id);
+    const fromBeginning = selected === 'start-over';
+    const playing = selected === 'play' || fromBeginning;
+    if (playing && item.direct && item.direct.state !== 'completed') return;
+    if (playing) {
+      if (playbackPending.current || deleting.current === item.id) return;
+      playbackPending.current = true;
+      setOpeningPlayback(true);
+    } else {
+      if (mutation.current || (selected === 'delete' && playbackPending.current)) return;
+      mutation.current = true;
+      if (selected === 'delete') deleting.current = item.id;
+      setBusy(item.id);
+    }
     try {
-      if (selected === 'play') {
-        const files = await rqbitClient.getTorrentFiles(item.info_hash);
-        const file = item.metadata ? files.find(file => file.id === item.metadata!.fileIdx) : files.filter(file => file.included && /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|mpg|mpeg|wmv)$/i.test(file.name))
-          .sort((a, b) => b.length - a.length)[0];
+      if (playing) {
+        if (item.direct) {
+          const videoUrl = await directDownloads.playbackUri(item.id);
+          const savedResume = getPlaybackResume(item.direct);
+          const resume = fromBeginning ? { ...savedResume, positionSeconds: 0 } : savedResume;
+          if (active.current) router.push({ pathname: '/stream/player', params: {
+            videoUrl, title: item.direct.title,
+            imdbid: item.direct.imdbid || `download:direct:${item.id}`,
+            tmdbid: item.direct.tmdbid, type: item.direct.type,
+            season: item.direct.season, episode: item.direct.episode, artwork: item.direct.poster,
+            ...(resume ? { positionSeconds: String(resume.positionSeconds), playbackSettings: JSON.stringify({ ...resume.playbackSettings, positionSeconds: resume.positionSeconds }) } : {}),
+          } });
+          return;
+        }
+        // Known file IDs can go straight to the player, even while rqbit is
+        // processing pause/resume. Preparation validates and resumes the torrent.
+        const files = item.metadata ? [] : await rqbitClient.getTorrentFiles(item.info_hash);
+        const file = item.metadata ? { id: item.metadata.fileIdx, name: item.metadata.title } : files.filter(file => /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|mpg|mpeg|wmv)$/i.test(file.name))
+          .sort((a, b) => Number(!!b.included) - Number(!!a.included) || b.length - a.length)[0];
         if (!file) throw new Error('No video');
-        const resume = item.metadata ? getPlaybackResume(item.metadata) : undefined;
+        const savedResume = item.metadata ? getPlaybackResume(item.metadata) : undefined;
+        const resume = fromBeginning ? { ...savedResume, positionSeconds: 0 } : savedResume;
         if (active.current) router.push({ pathname: '/stream/player', params: {
           streamInfoHash: item.info_hash, streamFileIdx: String(file.id),
           title: item.metadata?.title || file.name,
@@ -107,18 +161,31 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
             playbackSettings: JSON.stringify({ ...resume.playbackSettings, positionSeconds: resume.positionSeconds }),
           } : {}),
         } });
-      } else if (selected === 'pause') await rqbitClient.pause(item.id);
-      else if (selected === 'resume') await rqbitClient.resume(item.id);
+      } else if (selected === 'pause') {
+        if (item.direct) await directDownloads.pause(item.id);
+        else await rqbitClient.pause(item.id);
+      } else if (selected === 'resume') {
+        if (item.direct) await directDownloads.resume(item.id);
+        else await rqbitClient.resume(item.id);
+      }
       else if (selected === 'delete') {
-        await rqbitClient.deleteFiles(item.id);
-        removeDownloadMetadata(item.info_hash);
+        if (item.direct) await directDownloads.remove(item.id);
+        else {
+          await rqbitClient.deleteFiles(item.id);
+          removeDownloadMetadata(item.info_hash);
+        }
       }
     } catch {
-      if (active.current) showAlert('Downloads', 'Unable to complete this action. Please retry.');
+      if (active.current) showAlert('Downloads', playing ? 'Unable to open this video. Refresh Downloads and retry. Unfinished direct downloads require an internet connection.' : `Unable to ${selected} this download. Please retry.`);
     } finally {
-      mutation.current = false;
+      if (playing) playbackPending.current = false;
+      else {
+        mutation.current = false;
+        deleting.current = undefined;
+      }
       if (active.current) {
-        setBusy(undefined);
+        if (playing) setOpeningPlayback(false);
+        else setBusy(undefined);
         refreshRef.current();
       }
     }
@@ -141,6 +208,8 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       const stats = item.stats && fileProgress !== undefined && length !== undefined && length > 0 && item.stats.state !== 'initializing'
         ? { ...item.stats, progress_bytes: fileProgress, total_bytes: length, finished: fileProgress >= length } : item.stats;
       const title = item.metadata?.title || item.name || 'Torrent download';
+      const canPlay = !item.direct || item.direct.state === 'completed';
+      const playbackDisabled = !canPlay || openingPlayback || deleting.current === item.id;
       const episode = item.metadata?.type === 'series' && item.metadata.episode
         ? `Season ${item.metadata.season ?? '1'} · Episode ${item.metadata.episode}` : undefined;
       const fraction = stats && Number.isFinite(stats.total_bytes) && stats.total_bytes > 0 && Number.isFinite(stats.progress_bytes)
@@ -149,15 +218,12 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       const progress = stats && stats.total_bytes > 0 ? ` • ${Math.min(100, stats.progress_bytes / stats.total_bytes * 100).toFixed(1)}%` : '';
       const status = stats?.finished ? 'Downloaded' : stats?.state === 'paused' ? 'Paused' : stats?.state === 'error' ? 'Download failed' : stats?.state === 'initializing' ? 'Checking files' : stats ? 'Downloading' : 'Progress unavailable';
       return <View style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 16, gap: 16 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}`} disabled={busy === item.id} onPress={() => void action(item, 'play')}>
-          <View style={{ width: 88, height: 132, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.borderStrong }}>
-            {item.metadata?.poster ? <PosterArtwork key={item.metadata.poster} style={{ width: '100%', height: '100%' }} borderRadius={12}>
-              {onImageLoad => <Image source={{ uri: item.metadata!.poster }} onLoad={onImageLoad} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
-            </PosterArtwork> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="film-outline" size={32} color={colors.textMuted} /></View>}
-            <View style={{ position: 'absolute', bottom: 6, right: 6, borderRadius: 12, backgroundColor: colors.background, padding: 4 }}><Ionicons name="download-outline" size={16} color={colors.primary} /></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')}>
+          <View style={{ width: 88, height: POSTER_HEIGHT, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.borderStrong }}>
+            {item.metadata?.poster ? <LibraryPoster uri={item.metadata.poster} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="film-outline" size={32} color={colors.textMuted} /></View>}
           </View>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}${downloading && fraction !== undefined ? `, downloading ${(fraction * 100).toFixed(1)} percent` : ''}`} disabled={busy === item.id} onPress={() => void action(item, 'play')} style={{ flex: 1, gap: 4, minHeight: 48, paddingTop: 4, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}${downloading && fraction !== undefined ? `, downloading ${(fraction * 100).toFixed(1)} percent` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')} style={{ flex: 1, gap: 4, minHeight: 48, paddingTop: 4, justifyContent: 'center' }}>
           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' }}>{title}</Text>
           {item.metadata && <Text style={{ color: colors.textMuted }}>{item.metadata.type === 'series' ? 'TV Show' : 'Movie'}</Text>}
           {episode && <Text style={{ color: colors.textMuted }}>{episode}</Text>}
@@ -181,11 +247,14 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
           </Text>}
         </Pressable>
         <MenuView colorScheme={colorScheme} actions={[
-          { id: 'play', title: 'Play', image: 'play.fill', attributes: { disabled: busy !== undefined } },
-          { id: stats?.state === 'paused' || stats?.state === 'error' ? 'resume' : 'pause', title: stats?.state === 'paused' || stats?.state === 'error' ? 'Resume' : 'Pause', image: stats?.state === 'paused' ? 'play.fill' : 'pause.fill', attributes: { disabled: busy !== undefined } },
-          { id: 'delete', title: 'Delete download', image: 'trash', attributes: { destructive: true, disabled: busy !== undefined } },
+          ...(canPlay ? [
+            { id: 'play', title: 'Play', image: 'play.fill' as const, attributes: { disabled: playbackDisabled } },
+            { id: 'start-over', title: 'Start from Beginning', image: 'backward.end.fill' as const, attributes: { disabled: playbackDisabled } },
+          ] : []),
+          ...(!item.direct || !stats?.finished ? [{ id: stats?.state === 'paused' || stats?.state === 'error' ? 'resume' : 'pause', title: stats?.state === 'paused' || stats?.state === 'error' ? 'Resume' : 'Pause', image: stats?.state === 'paused' || stats?.state === 'error' ? 'play.fill' as const : 'pause.fill' as const, attributes: { disabled: busy !== undefined } }] : []),
+          { id: 'delete', title: 'Delete download', image: 'trash' as const, attributes: { destructive: true, disabled: busy !== undefined } },
         ]} onPressAction={({ nativeEvent }) => {
-          if (nativeEvent.event === 'delete') showAlert('Delete download?', 'This removes the torrent and all its downloaded files, including other episodes in the same torrent, from this device.', [
+          if (nativeEvent.event === 'delete') showAlert('Delete download?', item.direct ? 'This removes the downloaded video file from this device.' : 'This removes the torrent and all its downloaded files, including other episodes in the same torrent, from this device.', [
             { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => void action(item, 'delete') },
           ]);
           else void action(item, nativeEvent.event);

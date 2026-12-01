@@ -2,7 +2,6 @@ import React, { useState, useCallback, useRef } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import {
   Pressable,
-  Image,
   StyleSheet,
   Animated,
   Platform,
@@ -13,8 +12,9 @@ import { StorageKeys, storageService } from '@/utils/StorageService';
 import { View, Text, WebMenu } from '@vjdev1212/media-ui-kit';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
-import { PosterArtwork } from '@vjdev1212/media-ui-kit';
+import LibraryPoster from '@/components/LibraryPoster';
 import type { PlaybackSettings } from '@/components/coreplayer/models';
+import { settingsIconColors } from '@/constants/theme';
 
 export interface WatchHistoryItem {
   title: string;
@@ -43,13 +43,14 @@ interface WatchHistoryProps {
   onItemSelect: (item: WatchHistoryItem) => void;
   type: 'all' | 'movie' | 'series';
   emptyMessage?: string;
+  coloredActions?: boolean;
 }
 
 const isValidWatchHistoryItem = (item: WatchHistoryItem): boolean =>
   Number.isFinite(item.positionSeconds) &&
   item.positionSeconds > 0;
 
-const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMessage }) => {
+const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMessage, coloredActions = true }) => {
   const { colors, colorScheme } = useTheme();
   const [history, setHistory] = useState<WatchHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -133,6 +134,8 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
   const handleHistoryMenuAction = useCallback((item: WatchHistoryItem, itemKey: string, actionId: string) => {
     if (actionId === 'continue') {
       onItemSelect(item);
+    } else if (actionId === 'start-over') {
+      onItemSelect({ ...item, positionSeconds: 0, playbackSettings: item.playbackSettings ? { ...item.playbackSettings, positionSeconds: 0 } : undefined });
     } else if (actionId === 'details' && item.tmdbid) {
       router.push({
         pathname: item.type === 'series' ? '/series/details' : '/movie/details',
@@ -173,13 +176,14 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
             ? Math.min(100, Math.max(0, (watchedSeconds / durationSeconds) * 100))
             : 0;
           const menuActions: MenuAction[] = [
-            { id: 'continue', title: 'Continue Watching', image: 'play' },
-            { id: 'details', title: item.type === 'series' ? 'Go to TV Show' : 'Go to Movie', image: 'arrow.up.right' },
+            { id: 'continue', title: 'Continue Watching', image: 'play', imageColor: coloredActions ? settingsIconColors.success : undefined },
+            { id: 'start-over', title: 'Start from Beginning', image: 'backward.end.fill', imageColor: coloredActions ? settingsIconColors.configure : undefined },
+            { id: 'details', title: item.type === 'series' ? 'Go to TV Show' : 'Go to Movie', image: 'arrow.up.right', imageColor: coloredActions ? settingsIconColors.action : undefined },
             {
               id: 'clear',
               title: 'Clear',
               image: 'trash',
-              imageColor: colors.danger,
+              imageColor: coloredActions ? colors.danger : undefined,
               attributes: { destructive: true },
             },
           ];
@@ -219,17 +223,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                     }}
                   >
                     <View style={[styles.imageContainer, { width: POSTER_WIDTH, height: POSTER_HEIGHT, backgroundColor: colors.background }]}>
-                      <PosterArtwork key={item.artwork} style={styles.artworkFrame} borderRadius={12}>
-                        {(onImageLoad) => (
-                          <Image
-                            source={{ uri: item.artwork }}
-                            onLoad={onImageLoad}
-                            resizeMethod="resize"
-                            style={styles.backdrop}
-                            resizeMode="cover"
-                          />
-                        )}
-                      </PosterArtwork>
+                      <LibraryPoster uri={item.artwork} />
                     </View>
                     <View style={styles.infoContainer}>
                       <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{displayTitle}</Text>
@@ -276,17 +270,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                 }}
                     >
                 <View style={[styles.imageContainer, { width: POSTER_WIDTH, height: POSTER_HEIGHT, backgroundColor: colors.background }]}>
-                  <PosterArtwork key={item.artwork} style={styles.artworkFrame} borderRadius={12}>
-                    {(onImageLoad) => (
-                      <Image
-                        source={{ uri: item.artwork }}
-                        onLoad={onImageLoad}
-                        resizeMethod="resize"
-                        style={styles.backdrop}
-                        resizeMode="cover"
-                      />
-                    )}
-                  </PosterArtwork>
+                  <LibraryPoster uri={item.artwork} />
                 </View>
                   <View style={styles.infoContainer}>
                     <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{displayTitle}</Text>
@@ -325,7 +309,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
                           title,
                           icon: image === 'trash' ? 'trash-outline' : image === 'arrow.up.right' ? 'arrow-forward-outline' : 'play-outline',
                           titleColor: id === 'clear' ? colors.danger : undefined,
-                          iconColor: id === 'clear' ? colors.danger : undefined,
+                          iconColor: coloredActions && id === 'clear' ? colors.danger : undefined,
                         }))}
                         onPressAction={(actionId) => handleHistoryMenuAction(item, itemKey, actionId)}
                       >
