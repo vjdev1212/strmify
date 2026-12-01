@@ -7,7 +7,15 @@ export default function DisclaimerScreen() {
       <SettingsSection title="About Strmify">
         <SettingsRow
           title="Purpose"
-          detail="Strmify is a dashboard for movie and TV show information. It does not host, store, or distribute content. Content access is provided through third-party add-ons and external sources selected by users."
+          detail="Strmify helps you discover movies and TV shows and play content from sources you choose. The developer does not host or supply video content. Streaming and downloads may store data on your device."
+          detailSameFont
+          isLast
+        />
+      </SettingsSection>
+      <SettingsSection title="Torrent streaming">
+        <SettingsRow
+          title="Peer-to-peer sharing"
+          detail="Torrent streaming downloads and uploads data directly between users. Other peers can see your connection's IP address. Use this feature at your own risk and only for content you are authorized to access and share."
           detailSameFont
           isLast
         />
@@ -15,7 +23,7 @@ export default function DisclaimerScreen() {
       <SettingsSection title="Your responsibility">
         <SettingsRow
           title="Legal compliance"
-          detail="You are responsible for ensuring that your use of third-party add-ons and external content sources complies with the laws and regulations in your jurisdiction, including copyright laws and licensing agreements."
+          detail="Laws and content rights vary by country and region. You are responsible for following the laws and license terms that apply where you use Strmify, including when streaming, downloading, or sharing content."
           detailSameFont
           isLast
         />
@@ -23,15 +31,23 @@ export default function DisclaimerScreen() {
       <SettingsSection title="Third-party content">
         <SettingsRow
           title="Not endorsed"
-          detail="The developer does not endorse, encourage, or support accessing pirated or illegally distributed content, using torrents for copyrighted material, illegal streaming or downloading, or any activity that violates copyright laws."
+          detail="Add-ons and external sources are provided by third parties. Their availability in Strmify does not imply endorsement or permission to use their content. Strmify does not promote piracy or unauthorized access or sharing."
+          detailSameFont
+          isLast
+        />
+      </SettingsSection>
+      <SettingsSection title="Data privacy">
+        <SettingsRow
+          title="On-device data"
+          detail="Your settings, watch history, watchlists, and download records stay on your device. Strmify does not automatically send these records to external services."
           detailSameFont
           isLast
         />
       </SettingsSection>
       <SettingsSection title="Developer responsibility">
         <SettingsRow
-          title="Third-party sources"
-          detail="The developer is not responsible for user actions or content accessed through add-ons, does not provide, control, or moderate third-party sources, and has no control over add-on functionality. The developer will not be held liable for legal consequences resulting from user actions."
+          title="Limits of responsibility"
+          detail="The developer does not control third-party add-ons, sources, or content and cannot guarantee their safety, availability, or accuracy. To the extent permitted by applicable law, the developer is not responsible for misuse of Strmify or resulting losses or legal consequences."
           detailSameFont
           isLast
         />

@@ -30,21 +30,19 @@ export default function DownloadsScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar />
       <SettingsPage>
-        {resources.map((resource, index) => (
-          <SettingsSection
-            key={resource.title}
-            title={index === 0 ? 'Install Strmify' : undefined}
-            footer={`${resource.detail}.`}
-          >
+        <SettingsSection title="Install Strmify">
+          {resources.map((resource, index) => (
             <SettingsRow
+              key={resource.title}
               title={resource.title}
+              detail={resource.detail}
               onPress={() => openResource(resource.url)}
-              isLast
+              isLast={index === resources.length - 1}
               leading={<Ionicons name={resource.icon} size={20} color={resource.color} />}
               trailing={<Ionicons name="open-outline" size={17} color={colors.textDim} />}
             />
-          </SettingsSection>
-        ))}
+          ))}
+        </SettingsSection>
       </SettingsPage>
     </View>
   );

@@ -106,7 +106,7 @@ export default function AddAddonScreen() {
                 </RNHostView>
               }
             >
-              <NativeText>Cancel</NativeText>
+              <NativeText textStyle={{ color: colors.danger }}>Cancel</NativeText>
             </ListItem>
           </FieldGroup.Section>
         </FieldGroup>

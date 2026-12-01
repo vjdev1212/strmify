@@ -15,6 +15,9 @@ import { useTheme } from '@/context/ThemeContext';
 import LibraryPoster from '@/components/LibraryPoster';
 import type { PlaybackSettings } from '@/components/coreplayer/models';
 import { progressBlue, settingsIconColors } from '@/constants/theme';
+import { rqbitClient, torrentInfoHash } from '@/clients/rqbit';
+import { getDownloadMetadata, saveDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
+import { showAlert } from '@/utils/platform';
 
 export interface WatchHistoryItem {
   title: string;
@@ -54,6 +57,9 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
   const { colors, colorScheme } = useTheme();
   const [history, setHistory] = useState<WatchHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [downloads, setDownloads] = useState<DownloadMetadata[]>([]);
+  const [downloading, setDownloading] = useState(false);
+  const downloadPending = useRef(false);
   const animatedValues = useRef<Map<string, Animated.Value>>(new Map()).current;
   const touchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   const didScrollRef = useRef(false);
@@ -92,6 +98,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
 
   const loadWatchHistory = async () => {
     try {
+      setDownloads(getDownloadMetadata());
       const historyJson = storageService.getItem(StorageKeys.WATCH_HISTORY_KEY);
       if (historyJson) {
         const parsed: PersistedWatchHistoryItem[] = JSON.parse(historyJson);
@@ -131,6 +138,29 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
     }
   };
 
+  const downloadTorrent = async (item: WatchHistoryItem) => {
+    const hash = item.streamInfoHash && torrentInfoHash(item.streamInfoHash);
+    if (!hash || downloadPending.current || (item.type !== 'movie' && item.type !== 'series')) return;
+    downloadPending.current = true;
+    setDownloading(true);
+    try {
+      const existing = getDownloadMetadata().some(record => record.infoHash.toLowerCase() === hash && (item.streamFileIdx === undefined || record.fileIdx === item.streamFileIdx));
+      if (existing) return;
+      const prepared = await rqbitClient.prepareTorrent(hash, item.streamFileIdx,
+        item.season ? Number(item.season) : undefined, item.episode ? Number(item.episode) : undefined);
+      saveDownloadMetadata({ infoHash: prepared.infoHash, fileIdx: prepared.fileIdx, length: prepared.fileLength,
+        title: item.title, poster: item.artwork, type: item.type, imdbid: item.imdbid,
+        tmdbid: item.tmdbid, season: item.season, episode: item.episode });
+      setDownloads(getDownloadMetadata());
+      showAlert('Download started', 'You can track this torrent in Library → Downloads. Keep Strmify in the foreground to download.');
+    } catch {
+      showAlert('Unable to start download', 'Please try again. If the torrent is no longer available, select another stream.');
+    } finally {
+      downloadPending.current = false;
+      setDownloading(false);
+    }
+  };
+
   const handleHistoryMenuAction = useCallback((item: WatchHistoryItem, itemKey: string, actionId: string) => {
     if (actionId === 'continue') {
       onItemSelect(item);
@@ -146,10 +176,12 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
         pathname: item.type === 'series' ? '/series/details' : '/movie/details',
         params: { tmdbid: item.imdbid },
       });
+    } else if (actionId === 'download') {
+      void downloadTorrent(item);
     } else if (actionId === 'clear') {
       void removeHistoryItem(item, itemKey);
     }
-  }, [onItemSelect, removeHistoryItem]);
+  }, [onItemSelect, removeHistoryItem, downloadTorrent]);
 
   if (isLoading) return null;
   if (history.length === 0) return emptyMessage ? (
@@ -178,6 +210,10 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
           const menuActions: MenuAction[] = [
             { id: 'continue', title: 'Continue Watching', image: 'play', imageColor: coloredActions ? settingsIconColors.success : undefined },
             { id: 'start-over', title: 'Start from Beginning', image: 'backward.end.fill', imageColor: coloredActions ? settingsIconColors.configure : undefined },
+            ...(item.streamInfoHash && torrentInfoHash(item.streamInfoHash) && (item.type === 'movie' || item.type === 'series') && !downloads.some(record =>
+              record.infoHash.toLowerCase() === torrentInfoHash(item.streamInfoHash!) && (item.streamFileIdx === undefined || record.fileIdx === item.streamFileIdx))
+              ? [{ id: 'download', title: downloading ? 'Starting download…' : 'Download', image: 'arrow.down.circle' as const,
+                imageColor: coloredActions ? settingsIconColors.downloads : undefined, attributes: { disabled: downloading } }] : []),
             { id: 'details', title: item.type === 'series' ? 'Go to TV Show' : 'Go to Movie', image: 'arrow.up.right', imageColor: coloredActions ? settingsIconColors.action : undefined },
             {
               id: 'clear',

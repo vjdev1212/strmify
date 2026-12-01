@@ -422,7 +422,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   summary: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
   headerSubtitle: { ...typography.caption },
-  librarySections: { gap: 0, paddingTop: spacing.lg },
+  librarySections: { gap: 0 },
   section: { marginTop: 0, marginBottom: 0 },
   rowWrapper: { width: '100%' },
   libraryRow: { position: 'relative', flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingHorizontal: 16, paddingVertical: 12 },
