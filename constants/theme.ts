@@ -29,7 +29,6 @@ export const settingsIconColors = {
     addOns: settingsAccent.purple,
     mediaPlayer: settingsAccent.blue,
     appearance: settingsAccent.teal,
-    stremio: settingsAccent.orange,
     subtitles: settingsAccent.teal,
     downloads: settingsAccent.green,
     contact: settingsAccent.orange,
@@ -52,6 +51,7 @@ export const settingsIconColors = {
 } as const;
 
 export const settingsActionBlue = settingsIconColors.action;
+export const progressBlue = settingsActionBlue;
 
 export const systemSelectionBlue = Platform.select({
     ios: Color.ios.systemBlue,

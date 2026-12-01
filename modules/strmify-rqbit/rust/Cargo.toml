@@ -1,0 +1,31 @@
+[package]
+name = "strmify-rqbit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+[lib]
+name = "strmify_rqbit"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+anyhow = "1"
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls", "http-api", "tracing-subscriber-utils"] }
+librqbit-dualstack-sockets = "0.7"
+# rqbit's HTTP streaming handler deserializes Arc<str>.
+serde = { version = "1", features = ["rc"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[patch.crates-io]
+# Upstream 0.7.0 incorrectly selects Linux interface binding on iOS.
+librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

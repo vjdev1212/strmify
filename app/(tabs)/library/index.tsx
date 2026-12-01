@@ -2,7 +2,6 @@ import React, { useState, useCallback, useRef } from 'react';
 import {
   ScrollView,
   Pressable,
-  Image,
   StyleSheet,
   Animated,
   RefreshControl,
@@ -17,10 +16,17 @@ import { LibraryItem, libraryService } from '@/utils/LibraryService';
 import { BottomSpacing } from '@vjdev1212/media-ui-kit';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
-import { PosterArtwork } from '@vjdev1212/media-ui-kit';
-import { spacing, typography } from '@/constants/theme';
+import LibraryPoster from '@/components/LibraryPoster';
+import { settingsActionBlue, spacing, typography } from '@/constants/theme';
+import { SegmentedControl } from '@expo/ui/community/segmented-control';
+import LibraryDownloads from '@/components/LibraryDownloads';
+import { StorageKeys, storageService } from '@/utils/StorageService';
+import { showAlert } from '@/utils/platform';
+import { rqbitClient } from '@/clients/rqbit';
 
-type LibrarySection = 'all' | 'continue' | 'watchlists' | 'watched';
+const libraryTabs = ['Continue', 'Downloads', 'Watchlists'];
+type LibrarySection = 'downloads' | 'continue' | 'watchlists';
+const librarySections: LibrarySection[] = ['continue', 'downloads', 'watchlists'];
 
 const LibraryScreen: React.FC = () => {
   const { colors, colorScheme } = useTheme();
@@ -28,7 +34,30 @@ const LibraryScreen: React.FC = () => {
   const [allWatched, setAllWatched] = useState<LibraryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeSection, setActiveSection] = useState<LibrarySection>('all');
+  const [activeSection, setActiveSection] = useState<LibrarySection>('continue');
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [clearingCache, setClearingCache] = useState(false);
+  const clearingCacheRef = useRef(false);
+
+  const clearPlaybackCache = () => {
+    if (clearingCacheRef.current) return;
+    showAlert('Clear playback cache?', 'Remove inactive torrent playback caches? Saved downloads, watchlists, and watch history are kept. Cleared video data must be fetched again to watch it.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear Cache', style: 'destructive', onPress: () => {
+        if (clearingCacheRef.current) return;
+        clearingCacheRef.current = true;
+        setClearingCache(true);
+        void rqbitClient.clearPlaybackCache().then(result => {
+          showAlert('Playback cache', `${result.cleared} cached torrent(s) removed.${result.skipped ? ` ${result.skipped} protected or unavailable cache(s) skipped.` : ''}${result.failed ? ` ${result.failed} could not be removed. Please retry.` : ''} Saved downloads were kept.`);
+        }).catch(() => {
+          showAlert('Playback cache', 'Unable to clear playback cache. Saved downloads were kept. Please retry.');
+        }).finally(() => {
+          clearingCacheRef.current = false;
+          setClearingCache(false);
+        });
+      } },
+    ]);
+  };
 
   const animatedValues = useRef(new Map<string, Animated.Value>()).current;
   const touchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
@@ -83,7 +112,22 @@ const LibraryScreen: React.FC = () => {
 
   const onRefresh = () => {
     setRefreshing(true);
+    setHistoryRevision(value => value + 1);
     loadLibrary();
+  };
+
+  const clearContinueWatching = () => {
+    showAlert('Clear Continue Watching?', 'This removes all watch history. Your watchlists and downloads will not be changed.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear All', style: 'destructive', onPress: () => {
+        try {
+          storageService.removeItem(StorageKeys.WATCH_HISTORY_KEY);
+          setHistoryRevision(value => value + 1);
+        } catch {
+          showAlert('Continue Watching', 'Unable to clear watch history. Please retry.');
+        }
+      } },
+    ]);
   };
 
   const getAnimatedValue = (key: string) => {
@@ -181,7 +225,6 @@ const LibraryScreen: React.FC = () => {
         id: 'remove',
         title: 'Remove',
         image: 'trash',
-        imageColor: colors.danger,
         attributes: { destructive: true },
       },
     ];
@@ -210,20 +253,13 @@ const LibraryScreen: React.FC = () => {
         }}
       >
         <View style={[styles.imageContainer, { width: POSTER_WIDTH, height: POSTER_HEIGHT, backgroundColor: colors.background }]}>
-          <PosterArtwork key={item.backdrop || item.poster} style={styles.artworkFrame} borderRadius={10}>
-            {(onImageLoad) => (
-              <Image
-                source={{ uri: item.backdrop || item.poster }}
-                onLoad={onImageLoad}
-                resizeMethod="resize"
-                style={styles.backdrop}
-                resizeMode="cover"
-              />
-            )}
-          </PosterArtwork>
+          <LibraryPoster uri={item.backdrop || item.poster} borderRadius={10} />
         </View>
         <View style={styles.infoContainer}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, { color: colors.text, flexShrink: 1 }]} numberOfLines={2}>{item.title}</Text>
+            {item.watched && <Ionicons name="checkmark-circle-outline" size={18} color={settingsActionBlue} accessible accessibilityRole="image" accessibilityLabel="Watched" />}
+          </View>
           <Text style={[styles.mediaType, { color: colors.textMuted }]}>{item.type === 'series' ? 'TV Show' : 'Movie'}</Text>
           {item.year && <Text style={[styles.year, { color: colors.text }]}>{item.year}</Text>}
         </View>
@@ -278,7 +314,6 @@ const LibraryScreen: React.FC = () => {
                           ? 'eye-outline'
                           : 'eye-off-outline',
                     titleColor: id === 'remove' ? colors.danger : undefined,
-                    iconColor: id === 'remove' ? colors.danger : undefined,
                   }))}
                   onPressAction={(actionId) => void handleLibraryMenuAction(item, itemKey, actionId)}
                 >
@@ -312,29 +347,21 @@ const LibraryScreen: React.FC = () => {
       );
     }
 
-    const libraryItems = activeSection === 'watchlists'
-      ? allUnwatched
-      : activeSection === 'watched'
-        ? allWatched
-        : activeSection === 'all'
-          ? [...allUnwatched, ...allWatched]
-          : [];
-    const isAll = activeSection === 'all';
+    const libraryItems = activeSection === 'watchlists' ? [...allUnwatched, ...allWatched] : [];
     const isContinueWatching = activeSection === 'continue';
-    const shouldShowHistory = isAll || isContinueWatching;
-    const hasItems = isAll || isContinueWatching || libraryItems.length > 0;
+    const hasItems = isContinueWatching || libraryItems.length > 0;
 
     return (
       <View style={styles.librarySections}>
-        {shouldShowHistory && <WatchHistory onItemSelect={handleWatchHistoryItemSelect} type="all" />}
+        {isContinueWatching && <WatchHistory key={historyRevision} onItemSelect={handleWatchHistoryItemSelect} type="all" coloredActions={false} emptyMessage="No videos in Continue Watching" />}
         {!hasItems ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="albums-outline" size={80} color={colors.primary} />
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {activeSection === 'watchlists' ? 'Your Watchlist is Empty' : 'No Completed Items'}
+              Your Watchlist is Empty
             </Text>
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-              {activeSection === 'watchlists' ? 'Add movies and TV shows to your library to watch later' : 'Watched items will appear here'}
+              Add movies and TV shows to your library to watch later
             </Text>
           </View>
         ) : (
@@ -354,9 +381,22 @@ const LibraryScreen: React.FC = () => {
     );
   };
 
+  const tabNavigation = <View style={{ paddingHorizontal: spacing.md, paddingVertical: 12 }}>
+    <SegmentedControl
+      values={libraryTabs}
+      selectedIndex={librarySections.indexOf(activeSection)}
+      onChange={event => {
+        const section = librarySections[event.nativeEvent.selectedSegmentIndex];
+        if (section) setActiveSection(section);
+      }}
+      appearance={colorScheme}
+      style={{ minHeight: 44 }}
+    />
+  </View>;
+
   return (
     <>
-      <ScrollView
+      {activeSection === 'downloads' ? <LibraryDownloads header={tabNavigation} /> : <ScrollView
         style={styles.container}
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -369,36 +409,13 @@ const LibraryScreen: React.FC = () => {
           />
         }
       >
+        {tabNavigation}
         {renderContent()}
         <BottomSpacing space={100} />
-      </ScrollView>
+      </ScrollView>}
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon="line.3.horizontal.decrease" title="Filter Library">
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'all'}
-            onPress={() => setActiveSection('all')}
-          >
-            All
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'continue'}
-            onPress={() => setActiveSection('continue')}
-          >
-            Continue Watching
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'watchlists'}
-            onPress={() => setActiveSection('watchlists')}
-          >
-            Watchlists
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            isOn={activeSection === 'watched'}
-            onPress={() => setActiveSection('watched')}
-          >
-            Completed
-          </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
+        {activeSection === 'continue' && <Stack.Toolbar.Button onPress={clearContinueWatching}>Clear All</Stack.Toolbar.Button>}
+        {activeSection === 'downloads' && <Stack.Toolbar.Button disabled={clearingCache} onPress={clearPlaybackCache}>{clearingCache ? 'Clearing…' : 'Clear Cache'}</Stack.Toolbar.Button>}
       </Stack.Toolbar>
     </>
   );
@@ -408,7 +425,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   summary: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
   headerSubtitle: { ...typography.caption },
-  librarySections: { gap: 0, paddingTop: spacing.lg },
+  librarySections: { gap: 0 },
   section: { marginTop: 0, marginBottom: 0 },
   rowWrapper: { width: '100%' },
   libraryRow: { position: 'relative', flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingHorizontal: 16, paddingVertical: 12 },
@@ -421,7 +438,8 @@ const styles = StyleSheet.create({
   menuActionSlot: { width: 56, minWidth: 56, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 4 },
   menuButton: { width: 40, minHeight: 48, alignItems: 'center', justifyContent: 'flex-start' },
   infoContainer: { flex: 1, gap: 4, paddingTop: 4, paddingRight: 16 },
-  title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
+  title: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mediaType: { fontSize: 14, lineHeight: 19 },
   year: { fontSize: 14, lineHeight: 19, opacity: 0.6, fontWeight: '500' },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 40 },

@@ -7,13 +7,13 @@ import {
 } from "@/utils/MediaPlayer";
 import { showAlert } from "@/utils/platform";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import { Platform, Linking, View, Text, StyleSheet, StatusBar, Pressable } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Platform, Linking, View, Text, StyleSheet, StatusBar, Pressable } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
-import { ServerConfig } from "@/components/ServerConfig";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StreamingServerClient, TorrentFile } from "@/clients/stremio";
+import { rqbitClient, torrentInfoHash, torrentSource } from "@/clients/rqbit";
+import { samePlaybackMedia } from '@/utils/PlaybackResume';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
 interface PlaybackPositionEvent {
@@ -53,6 +53,7 @@ interface BackEvent {
 }
 
 interface WatchHistoryItem {
+  torrentFileName?: string;
   title: string;
   videoUrl: string;
   streamInfoHash?: string;
@@ -79,7 +80,12 @@ interface Stream {
   magnetLink?: string;
   description?: string;
   fileIdx?: number;
+  sources?: string[];
 }
+
+const isTorrentStream = (stream: Stream): boolean => !!torrentSource(stream) && (
+  !stream.url || stream.url.startsWith('magnet:') || /\.torrent(?:$|[?#])/i.test(stream.url)
+);
 
 const WATCH_HISTORY_KEY = StorageKeys.WATCH_HISTORY_KEY;
 const MAX_HISTORY_ITEMS = 30;
@@ -173,62 +179,8 @@ const parsePlaybackSettingsParam = (
     return undefined;
   }
 };
-const SERVERS_KEY = StorageKeys.SERVERS_KEY;
 const SUBTITLE_LANGUAGES_KEY = StorageKeys.SUBTITLE_LANGUAGES_KEY;
 
-const VIDEO_EXTENSIONS = /\.(mkv|mp4|avi|mov|wmv|m4v|ts|webm|flv|mpeg|mpg)$/i;
-
-function pickEpisodeFileIdx(
-  files: TorrentFile[],
-  season?: number | null,
-  episode?: number | null
-): number {
-  const videoFiles = files.filter(f => VIDEO_EXTENSIONS.test(f.name));
-  const candidates = videoFiles.length > 0 ? videoFiles : files;
-
-  if (candidates.length === 0) return 0;
-  if (candidates.length === 1) return candidates[0].id;
-
-  // No episode info — return the largest file (e.g. a movie torrent)
-  if (!episode) {
-    return candidates.reduce((best, f) => (f.length > best.length ? f : best)).id;
-  }
-
-  const ep = episode;
-  const se = season ?? 1;
-
-  const matchesSE = (name: string): boolean => {
-    const upper = name.toUpperCase();
-    // Patterns: S01E05, S1E5, 1x05, 01x05
-    const sePattern = new RegExp(`S0*${se}[._\\- ]?E0*${ep}\\b`, 'i');
-    const altPattern = new RegExp(`\\b0*${se}[xX×]0*${ep}\\b`);
-    return sePattern.test(upper) || altPattern.test(upper);
-  };
-
-  const matchesEpOnly = (name: string): boolean => {
-    // e.g. " - 05 -", ".05.", "_05_", "[05]"
-    const epPattern = new RegExp(`[^\\d]0*${ep}[^\\d]`);
-    return epPattern.test(name);
-  };
-
-  // 1. Exact S+E match
-  const seMatches = candidates.filter(f => matchesSE(f.name));
-  if (seMatches.length === 1) return seMatches[0].id;
-  if (seMatches.length > 1) {
-    // Multiple matches (e.g. multi-audio variants) — pick the largest
-    return seMatches.reduce((best, f) => (f.length > best.length ? f : best)).id;
-  }
-
-  // 2. Episode-number-only match
-  const epMatches = candidates.filter(f => matchesEpOnly(f.name));
-  if (epMatches.length === 1) return epMatches[0].id;
-  if (epMatches.length > 1) {
-    return epMatches.reduce((best, f) => (f.length > best.length ? f : best)).id;
-  }
-
-  // 3. Fallback: largest video file
-  return candidates.reduce((best, f) => (f.length > best.length ? f : best)).id;
-}
 
 const MediaPlayerScreen: React.FC = () => {
   const router = useRouter();
@@ -277,21 +229,30 @@ const MediaPlayerScreen: React.FC = () => {
           subtitleDelay: 0
         }
       : undefined;
-  const artwork = `https://images.metahub.space/background/medium/${imdbid}/img`;
+  const isLocalDownload = String(imdbid ?? '').startsWith('rqbit:');
+  const artwork = isLocalDownload ? '' : `https://images.metahub.space/background/medium/${imdbid}/img`;
 
   const [streams, setStreams] = useState<Stream[]>([]);
   const [currentStreamIndex, setCurrentStreamIndex] = useState<number>(0);
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [isLoadingStream, setIsLoadingStream] = useState<boolean>(true);
   const [streamError, setStreamError] = useState<string>('');
-  const [stremioServers, setStremioServers] = useState<ServerConfig[]>([]);
-  const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [players, setPlayers] = useState<{ name: string; scheme: string; encodeUrl: boolean }[]>([]);
   const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null);
   const [isTorrent, setIsTorrent] = useState<boolean>(false);
   const [currentTorrentFileIdx, setCurrentTorrentFileIdx] = useState<number | undefined>();
+  const [torrentFileName, setTorrentFileName] = useState<string>();
+  const [currentTorrentInfoHash, setCurrentTorrentInfoHash] = useState<string>();
+  const streamRequest = useRef(0);
+  const releaseTorrent = useRef<(() => Promise<void>) | null>(null);
+  const clearPlaybackTorrent = () => {
+    const release = releaseTorrent.current;
+    releaseTorrent.current = null;
+    if (release) void release().catch(() => {
+      showAlert('Torrent cache', 'Unable to pause the cached stream. It will be retried when you next prepare a torrent.');
+    });
+  };
 
-  const [stremioClient, setStremioClient] = useState<StreamingServerClient | null>(null);
 
   const [currentPlayerType, setCurrentPlayerType] = useState<"native" | "ksplayer">(
     Platform.OS === "ios" ? "ksplayer" : "native"
@@ -301,6 +262,17 @@ const MediaPlayerScreen: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [returnCountdown, setReturnCountdown] = useState<number | null>(null);
   const navigation = useNavigation();
+
+  useEffect(() => {
+    const update = (state: string | null | undefined) => {
+      void rqbitClient.setPlaybackActive(state === 'active').catch(() => {
+        showAlert('Torrent cache', 'Unable to update the torrent playback session. Return to the stream list and retry.');
+      });
+    };
+    update(AppState.currentState);
+    const subscription = AppState.addEventListener('change', update);
+    return () => subscription.remove();
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -395,14 +367,7 @@ const MediaPlayerScreen: React.FC = () => {
             ? requestedIndex
             : 0;
           setCurrentStreamIndex(initialIndex);
-          const savedPlayer = loadDefaultPlayer();
-          if (!savedPlayer) {
-            const platformPlayers = getPlatformSpecificPlayers();
-            setPlayers(platformPlayers);
-            fetchServerConfigs();
-          } else {
-            initializePlayerAndSelect(parsedStreams, initialIndex);
-          }
+          void initializePlayerAndSelect(parsedStreams, initialIndex);
         } catch (error) {
           console.error('Failed to load stream data:', error);
           const message =
@@ -427,6 +392,8 @@ const MediaPlayerScreen: React.FC = () => {
 
     return () => {
       cancelled = true;
+      streamRequest.current += 1;
+      clearPlaybackTorrent();
       navigation.setOptions({ gestureEnabled: true });
     };
   }, []);
@@ -439,19 +406,15 @@ const MediaPlayerScreen: React.FC = () => {
     const platformPlayers = getPlatformSpecificPlayers();
     setPlayers(platformPlayers);
 
-    const savedPlayer = loadDefaultPlayer();
-    const { servers: serverList, selectedId } = fetchServerConfigs();
+    const savedPlayer = loadDefaultPlayer() || Players.Default;
+    setSelectedPlayer(savedPlayer);
 
-    if (!savedPlayer) {
-      setSelectedPlayer('Default');
+    if (savedPlayer === Players.Default || isTorrentStream(parsedStreams[streamIndex])) {
+      // Embedded downloads have no background service; keep torrent playback in-app.
+      setSelectedPlayer(Players.Default);
+      await loadStream(streamIndex, parsedStreams);
     } else {
-      setSelectedPlayer(savedPlayer);
-
-      if (savedPlayer === Players.Default) {
-        await loadStream(streamIndex, parsedStreams, serverList, selectedId);
-      } else {
-        handleExternalPlayer(parsedStreams[streamIndex], savedPlayer, platformPlayers, serverList, selectedId);
-      }
+      await handleExternalPlayer(parsedStreams[streamIndex], savedPlayer, platformPlayers);
     }
   };
 
@@ -465,159 +428,63 @@ const MediaPlayerScreen: React.FC = () => {
     }
   };
 
-  const fetchServerConfigs = (): { servers: ServerConfig[], selectedId: string | null } => {
-    try {
-      const storedServers = storageService.getItem(SERVERS_KEY);
-
-      if (!storedServers) {
-        setStremioServers([]);
-        setSelectedServerId(null);
-        setStremioClient(null);
-        return { servers: [], selectedId: null };
-      }
-
-      const allServers: ServerConfig[] = JSON.parse(storedServers);
-      const filteredStremioServers = allServers.filter(server => server.serverType === 'stremio');
-
-      if (filteredStremioServers.length === 0) {
-        setStremioServers([]);
-        setSelectedServerId(null);
-        setStremioClient(null);
-        return { servers: [], selectedId: null };
-      }
-
-      const currentServer = filteredStremioServers.find(server => server.current) || filteredStremioServers[0];
-
-      setStremioServers(filteredStremioServers);
-      setSelectedServerId(currentServer.serverId);
-
-      const client = new StreamingServerClient(currentServer.serverUrl);
-      setStremioClient(client);
-
-      return { servers: filteredStremioServers, selectedId: currentServer.serverId };
-    } catch (error) {
-      console.error('Error loading server configurations:', error);
-      setStremioServers([]);
-      setSelectedServerId(null);
-      setStremioClient(null);
-      return { servers: [], selectedId: null };
-    }
-  };
-
   const getInfoHashFromStream = (stream: Stream): string | null => {
-    const { infoHash, magnet, magnetLink } = stream;
-    if (infoHash) return infoHash;
-    const magnetToUse = magnet || magnetLink;
-    if (magnetToUse) {
-      const match = magnetToUse.match(/xt=urn:btih:([a-fA-F0-9]{40}|[a-fA-F0-9]{32})/i);
-      return match?.[1] || null;
-    }
-    return null;
+    const source = torrentSource(stream);
+    return source ? torrentInfoHash(source) : null;
   };
 
-  const resolveFileIdx = async (
-    infoHash: string,
-    streamFileIdx: number | undefined,
-    client: StreamingServerClient
-  ): Promise<number> => {
-    // A non-negative fileIdx from the stream source is authoritative — use it directly.
-    if (streamFileIdx !== undefined && streamFileIdx >= 0) {
-      console.log(`Using addon provided fileIdx ${streamFileIdx} from stream source`);
-      return streamFileIdx;
-    }
-
-    const episodeNum = episode ? parseInt(episode as string, 10) : null;
-    const seasonNum = season ? parseInt(season as string, 10) : null;
-
-    try {
-      setStatusText('Fetching torrent file list...');
-      console.log('Fetching torrent files for infoHash:', infoHash);
-      const files = await client.getTorrentFiles(infoHash);
-      console.log('Torrent files:', files);
-
-      if (files.length === 0) {
-        console.warn('No files returned from torrent, defaulting to fileIdx 0');
-        return 0;
-      }
-
-      const resolvedIdx = pickEpisodeFileIdx(files, seasonNum, episodeNum);
-      console.log(`Resolved fileIdx ${resolvedIdx} for S${seasonNum}E${episodeNum}`);
-      return resolvedIdx;
-    } catch (error) {
-      console.error('Failed to fetch torrent files, falling back to fileIdx -1:', error);
-      // Fall back to -1 (let the server decide) when the file-list endpoint is unavailable.
-      return -1;
-    }
-  };
-
-  const generatePlayerUrlWithInfoHash = async (
-    infoHash: string,
-    serverUrl: string,
-    fileIdx: number,
-    client?: StreamingServerClient
-  ): Promise<string> => {
-    setStatusText('Generating stream URL...');
-    const clientToUse = client || new StreamingServerClient(serverUrl);
-    try {
-      return await clientToUse.getStreamingURL(infoHash, fileIdx);
-    } catch (error) {
-      console.error('Error generating stream URL:', error);
-      throw new Error(`Failed to generate stream URL: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  };
 
   const loadStream = async (
     streamIndex: number,
-    streamList?: Stream[],
-    serverList?: ServerConfig[],
-    serverId?: string | null
+    streamList?: Stream[]
   ) => {
     const streamsToUse = streamList || streams;
     if (!streamsToUse[streamIndex]) return;
+    const request = ++streamRequest.current;
+    clearPlaybackTorrent();
 
     setIsLoadingStream(true);
     setStreamError('');
     setCurrentPlayerType(Platform.OS === "ios" ? "ksplayer" : "native");
     setIsTorrent(false);
     setCurrentTorrentFileIdx(undefined);
+    setTorrentFileName(undefined);
+    setCurrentTorrentInfoHash(undefined);
 
     const stream = streamsToUse[streamIndex];
     const { url, fileIdx } = stream;
-    const infoHash = getInfoHashFromStream(stream);
-    const isTorrentStream = !url && !!infoHash;
+    const source = torrentSource(stream);
+    const torrent = isTorrentStream(stream);
 
     try {
       let finalVideoUrl: string = url || '';
 
-      if (isTorrentStream) {
-        const serversToUse = serverList || stremioServers;
-        const serverIdToUse = serverId !== undefined ? serverId : selectedServerId;
-
-        if (!serverIdToUse || serversToUse.length === 0) {
-          throw new Error('Stremio server is required for torrent streams. Please configure a Stremio server in settings.');
-        }
-
-        const selectedServer = serversToUse.find(s => s.serverId === serverIdToUse);
-        if (!selectedServer) {
-          throw new Error('Stremio server is required for torrent streams. Please configure a Stremio server in settings.');
-        }
-
+      if (torrent) {
         setIsTorrent(true);
-
-        const client = new StreamingServerClient(selectedServer.serverUrl);
-
-        // Resolve the correct file index, fetching the torrent file list if needed.
-        const resolvedFileIdx = await resolveFileIdx(infoHash!, fileIdx, client);
-        setCurrentTorrentFileIdx(resolvedFileIdx >= 0 ? resolvedFileIdx : undefined);
-
-        finalVideoUrl = await generatePlayerUrlWithInfoHash(
-          infoHash!,
-          selectedServer.serverUrl,
-          resolvedFileIdx,
-          client
+        setStatusText('Preparing torrent on this device...');
+        setCurrentTorrentInfoHash(torrentInfoHash(source!) ?? undefined);
+        const prepared = await rqbitClient.prepareTorrent(
+          source!, fileIdx,
+          season ? Number(season) : null,
+          episode ? Number(episode) : null,
+          infoHash => {
+            if (request === streamRequest.current) setCurrentTorrentInfoHash(infoHash);
+          },
+          true,
         );
+        if (request !== streamRequest.current) {
+          void prepared.release().catch(() => {
+            showAlert('Torrent cache', 'The cached stream could not be paused. It will be retried on the next torrent preparation.');
+          });
+          return;
+        }
+        releaseTorrent.current = prepared.release;
+        setCurrentTorrentFileIdx(prepared.fileIdx);
+        setTorrentFileName(prepared.playbackFileName);
+        setCurrentTorrentInfoHash(prepared.infoHash);
+        finalVideoUrl = prepared.url;
       } else {
-        if (!url) return;
+        if (!url) throw new Error('This stream has no playable URL or torrent source.');
         finalVideoUrl = url;
         setIsTorrent(false);
       }
@@ -627,6 +494,7 @@ const MediaPlayerScreen: React.FC = () => {
       setVideoUrl(finalVideoUrl);
       setIsLoadingStream(false);
     } catch (error) {
+      if (request !== streamRequest.current) return;
       console.error('Error loading stream:', error);
       setStreamError(error instanceof Error ? error.message : 'Failed to load stream');
       setIsLoadingStream(false);
@@ -636,45 +504,21 @@ const MediaPlayerScreen: React.FC = () => {
   const handleExternalPlayer = async (
     stream: Stream,
     playerName: string,
-    playersList?: any[],
-    serverList?: ServerConfig[],
-    serverId?: string | null
+    playersList?: any[]
   ) => {
     if (isProcessing) return;
 
     setIsProcessing(true);
     const { url, fileIdx } = stream;
-    const infoHash = getInfoHashFromStream(stream);
-    const isTorrentStream = !url && !!infoHash;
+    const source = torrentSource(stream);
+    const torrent = isTorrentStream(stream);
 
     try {
       let videoUrl: string = url || '';
 
-      if (isTorrentStream) {
-        const serversToUse = serverList || stremioServers;
-        const serverIdToUse = serverId !== undefined ? serverId : selectedServerId;
-
-        if (!serverIdToUse || serversToUse.length === 0) {
-          setStatusText('Error: Stremio server required for torrent streams');
-          showAlert('Error', 'Stremio server is required for torrent streams. Please configure a Stremio server in settings.');
-          return;
-        }
-
-        const selectedServer = serversToUse.find(s => s.serverId === serverIdToUse);
-        if (!selectedServer) {
-          setStatusText('Error: Stremio server not found');
-          showAlert('Error', 'Stremio server configuration not found');
-          return;
-        }
-
-        const client = new StreamingServerClient(selectedServer.serverUrl);
-
-        // Resolve the correct file index, fetching the torrent file list if needed.
-        const resolvedFileIdx = await resolveFileIdx(infoHash!, fileIdx, client);
-
-        setStatusText('Generating direct stream URL...');
-        const directURL = `${selectedServer.serverUrl}/${encodeURIComponent(infoHash!)}/${encodeURIComponent(resolvedFileIdx)}`;
-        videoUrl = directURL;
+      if (torrent) {
+        showAlert('Torrent Playback', 'Play torrents inside Strmify so streaming can pause when the app leaves the foreground.');
+        return;
       }
 
       if (!videoUrl) {
@@ -713,20 +557,14 @@ const MediaPlayerScreen: React.FC = () => {
   const handleStreamChange = (newIndex: number) => {
     if (newIndex >= 0 && newIndex < streams.length) {
       setCurrentStreamIndex(newIndex);
-      const newStream = streams[newIndex];
       if (selectedPlayer === Players.Default) {
-        if (newStream.url) {
-          setVideoUrl(newStream.url);
-          setIsTorrent(false);
-          setCurrentPlayerType("native");
-        } else {
-          loadStream(newIndex);
-        }
+        void loadStream(newIndex);
       }
     }
   };
 
   const handlePlaybackError = (event: PlaybackErrorEvent) => {
+    clearPlaybackTorrent();
     const errorMessage = getPlaybackErrorMessage(event);
     console.warn('Playback failed:', {
       player: currentPlayerType,
@@ -740,6 +578,11 @@ const MediaPlayerScreen: React.FC = () => {
   };
 
   const initializeClient = async () => {
+    // Local download IDs are not IMDb IDs; never send their hashes to metadata services.
+    if (isLocalDownload) {
+      setIsLoadingSubtitles(false);
+      return;
+    }
     try {
       const customApiKey = storageService.getItem(StorageKeys.OPENSUBTITLES_API_KEY);
       const client = new OpenSubtitlesClient(customApiKey);
@@ -863,7 +706,7 @@ const MediaPlayerScreen: React.FC = () => {
       const existingHistoryJson = storageService.getItem(WATCH_HISTORY_KEY);
       let history: WatchHistoryItem[] = existingHistoryJson ? JSON.parse(existingHistoryJson) : [];
       const existingIndex = history.findIndex(item =>
-        item.imdbid === imdbid && item.type === type && item.season === season && item.episode === episode
+        samePlaybackMedia(item, { imdbid, tmdbid, type, season, episode })
       );
 
       if (elapsedSeconds <= 1) {
@@ -887,7 +730,7 @@ const MediaPlayerScreen: React.FC = () => {
 
       if (isCompleted) {
         history = history.filter(item =>
-          !(item.imdbid === imdbid && item.type === type && item.season === season && item.episode === episode)
+          !samePlaybackMedia(item, { imdbid, tmdbid, type, season, episode })
         );
         storageService.setItem(WATCH_HISTORY_KEY, JSON.stringify(history));
         return;
@@ -897,9 +740,10 @@ const MediaPlayerScreen: React.FC = () => {
         title: title as string,
         videoUrl: videoUrl as string,
         streamInfoHash: isTorrent
-          ? getInfoHashFromStream(streams[currentStreamIndex]) ?? undefined
+          ? currentTorrentInfoHash ?? getInfoHashFromStream(streams[currentStreamIndex]) ?? undefined
           : undefined,
         streamFileIdx: isTorrent ? currentTorrentFileIdx : undefined,
+        torrentFileName: isTorrent ? torrentFileName : undefined,
         positionSeconds: savedPositionSeconds,
         durationSeconds: totalSeconds,
         playbackSettings: savedPlaybackSettings,
@@ -917,9 +761,10 @@ const MediaPlayerScreen: React.FC = () => {
           title: title as string,
           videoUrl: videoUrl as string,
           streamInfoHash: isTorrent
-            ? getInfoHashFromStream(streams[currentStreamIndex]) ?? undefined
+            ? currentTorrentInfoHash ?? getInfoHashFromStream(streams[currentStreamIndex]) ?? undefined
             : undefined,
           streamFileIdx: isTorrent ? currentTorrentFileIdx : undefined,
+          torrentFileName: isTorrent ? torrentFileName : undefined,
           artwork,
           imdbid: imdbid as string,
           tmdbid: tmdbid as string | undefined,
@@ -937,6 +782,8 @@ const MediaPlayerScreen: React.FC = () => {
         history.unshift(historyItem);
       }
 
+      // Collapse older stream-specific duplicates into the just-saved media entry.
+      history = history.filter((item, index) => index === 0 || !samePlaybackMedia(item, { imdbid, tmdbid, type, season, episode }));
       if (history.length > MAX_HISTORY_ITEMS) {
         history = history.slice(0, MAX_HISTORY_ITEMS);
       }
@@ -992,6 +839,8 @@ const MediaPlayerScreen: React.FC = () => {
           videoUrl={videoUrl}
           isLoadingStream={isLoadingStream}
           loadingMessage={statusText}
+          torrentInfoHash={isTorrent ? currentTorrentInfoHash : undefined}
+          torrentFileName={isTorrent && !isLoadingStream ? torrentFileName : undefined}
           isTorrent={isTorrent}
           title={title as string}
           back={handleBack}

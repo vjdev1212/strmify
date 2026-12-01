@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useTorrentPreparationStats } from '@/hooks/useTorrentPreparationStats';
 import { View, Text, Animated, ActivityIndicator, Image, Platform, PanResponder, Dimensions, AccessibilityInfo } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { NativeButton } from '@vjdev1212/media-ui-kit';
 import NativeProgressSlider from './native-progress-slider';
+import TorrentPlaybackStats from './TorrentPlaybackStats';
 import { showAlert } from '@/utils/platform';
 import { parseSubtitleFile } from './subtitle';
 import { styles } from './styles';
@@ -616,6 +618,7 @@ export const CenterControls: React.FC<{
 };
 
 export const ProgressBar: React.FC<{
+    torrentInfoHash?: string;
     currentTime: number;
     duration: number;
     sliderValue: number;
@@ -625,7 +628,7 @@ export const ProgressBar: React.FC<{
     onSlidingComplete: (value: number) => void;
     showSpeed?: boolean;
     playbackSpeed?: number;
-}> = ({ currentTime, duration, sliderValue, isReady, onValueChange, onSlidingStart, onSlidingComplete }) => {
+}> = ({ torrentInfoHash, currentTime, duration, sliderValue, isReady, onValueChange, onSlidingStart, onSlidingComplete }) => {
     const [reduceTransparency, setReduceTransparency] = useState(false);
 
     useEffect(() => {
@@ -665,6 +668,7 @@ export const ProgressBar: React.FC<{
 
     return (
         <View pointerEvents="box-none" style={styles.bottomControls}>
+            {torrentInfoHash && <TorrentPlaybackStats infoHash={torrentInfoHash} />}
             <View pointerEvents="box-none" style={styles.progressContainerWithMargin}>
                 {reduceTransparency ? (
                     <View pointerEvents="box-none" style={[styles.glassContainer, styles.solidGlassSurface]}>
@@ -746,9 +750,11 @@ export const ErrorDisplay: React.FC<{
 export const PlayerLoadingScreen: React.FC<{
     title: string;
     message?: string;
+    torrentInfoHash?: string;
     onBack: () => void;
-}> = ({ title, message, onBack }) => {
+}> = ({ title, message, torrentInfoHash, onBack }) => {
     const { colors } = useTheme();
+    const torrentStats = useTorrentPreparationStats(torrentInfoHash);
 
     return (
         <View style={styles.playerLoadingOverlay} pointerEvents="box-none">
@@ -769,7 +775,7 @@ export const PlayerLoadingScreen: React.FC<{
             <View style={styles.playerLoadingContent}>
                 <ActivityIndicator size="large" color="#FFFFFF" />
                 <Text style={[styles.playerLoadingMessage, { color: '#FFFFFF' }]}>
-                    {message || 'Loading stream. Please wait...'}
+                    {torrentStats || message || 'Loading stream. Please wait...'}
                 </Text>
             </View>
         </View>

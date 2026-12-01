@@ -183,6 +183,7 @@ const SeriesDetails = () => {
         tmdbid,
         type: 'series',
         name: data.name,
+        poster: data.poster,
         title: `${data.name} S${String(selectedSeason).padStart(2, '0')}E${String(selectedEpisode).padStart(2, '0')}`,
         season: selectedSeason,
         episode: selectedEpisode,
@@ -245,6 +246,7 @@ const SeriesDetails = () => {
         tmdbid: tmdbid,
         type: 'series',
         name: data.name,
+        poster: data.poster,
         title: getFormattedName(data, season, episode),
         season: 1,
         episode: 1

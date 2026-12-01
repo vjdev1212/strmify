@@ -207,6 +207,7 @@ const MovieDetails = () => {
         tmdbid: tmdbid,
         type: 'movie',
         name: data.name,
+        poster: data.poster,
         title: data.year != null ? `${data.name} (${data.year})` : data.name,
         season: 0,
         episode: 0

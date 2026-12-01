@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Host, Slider } from '@expo/ui';
-import { settingsActionBlue } from '@/constants/theme';
+import { progressBlue } from '@/constants/theme';
 import { styles } from './styles';
 import type { NativeProgressSliderProps } from './native-progress-slider.types';
 
@@ -24,7 +24,7 @@ export default function NativeProgressSlider({
     <Host
       style={[styles.progressSlider, { backgroundColor: 'transparent' }]}
       colorScheme="dark"
-      seedColor={settingsActionBlue}
+      seedColor={progressBlue}
     >
       <Slider
         min={0}

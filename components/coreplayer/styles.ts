@@ -76,6 +76,18 @@ export const styles = StyleSheet.create({
         marginRight: 8,
     },
 
+    titleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+
+    torrentFileName: {
+        color: '#cccccc',
+        fontSize: 12,
+        marginTop: 4,
+    },
+
     titleText: {
         color: 'white',
         fontSize: 18,
@@ -167,6 +179,19 @@ export const styles = StyleSheet.create({
     },
 
     // Progress Bar
+    torrentPlaybackStats: {
+        alignSelf: 'flex-end',
+        color: '#ffffff',
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        marginBottom: 4,
+        marginRight: 10,
+        maxWidth: '100%',
+        textAlign: 'right',
+        fontSize: 12,
+        fontVariant: ['tabular-nums'],
+    },
     progressContainerWithMargin: {
         marginBottom: 15,
         paddingVertical: 6,

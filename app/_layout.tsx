@@ -145,12 +145,12 @@ function RootLayoutNav() {
                     />
                     <Stack.Screen name="settings/addons" options={{ ...screenOptions, title: 'Add-ons', headerTitle: 'Add-ons' }} />
                     <Stack.Screen name="settings/add" options={{ ...screenOptions, title: 'Add Add-on', headerTitle: 'Add Add-on' }} />
-                    <Stack.Screen name="settings/stremioserver" options={{ ...screenOptions, title: 'Stremio', headerTitle: 'Stremio' }} />
                     <Stack.Screen name="settings/opensubtitles" options={{ ...screenOptions, title: 'OpenSubtitles', headerTitle: 'OpenSubtitles' }} />
                     <Stack.Screen name="settings/contact" options={{ ...screenOptions, title: 'Contact', headerTitle: 'Contact' }} />
+                    <Stack.Screen name="settings/credits" options={{ ...screenOptions, title: 'Credits', headerTitle: 'Credits' }} />
                     <Stack.Screen name="settings/disclaimer" options={{ ...screenOptions, title: 'Disclaimer', headerTitle: 'Disclaimer' }} />
                     <Stack.Screen name="settings/donate" options={{ ...screenOptions, title: 'Support Strmify', headerTitle: 'Support Strmify' }} />
-                    <Stack.Screen name="settings/downloads" options={{ ...screenOptions, title: 'Downloads', headerTitle: 'Downloads' }} />
+                    <Stack.Screen name="settings/downloads" options={{ ...screenOptions, title: 'Releases', headerTitle: 'Releases' }} />
                     <Stack.Screen name="settings/mediaplayer" options={{ ...screenOptions, title: 'Media Player', headerTitle: 'Media Player' }} />
                     <Stack.Screen name="settings/appearance" options={{ ...screenOptions, title: 'Appearance', headerTitle: 'Appearance' }} />
                     <Stack.Screen name="settings/home" options={{ ...screenOptions, title: 'Catalogues', headerTitle: 'Catalogues' }} />

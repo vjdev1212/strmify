@@ -37,6 +37,15 @@ yarn-error.*
 yarn.lock
 android
 
+# Keep local Expo module sources while ignoring generated Rust/native libraries.
+!modules/strmify-rqbit/android/
+!modules/strmify-rqbit/android/**
+modules/strmify-rqbit/android/.gradle/
+modules/strmify-rqbit/android/build/
+modules/strmify-rqbit/android/src/main/jniLibs/
+modules/strmify-rqbit/ios/Frameworks/
+modules/strmify-rqbit/rust/target/
+
 .vercel
 .env
 .firebase/hosting.ZGlzdA.cache

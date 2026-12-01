@@ -15,19 +15,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { extractQuality, extractSize, getStreamType } from '@/utils/StreamItem';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import { useTheme } from '@/context/ThemeContext';
-import { radius, spacing, systemSelectionBlue, systemSeparatorGray, typography } from '@/constants/theme';
+import { rqbitClient, torrentSource } from '@/clients/rqbit';
+import { saveDownloadMetadata } from '@/utils/DownloadMetadata';
+import { getPlaybackResume } from '@/utils/PlaybackResume';
+import { directDownloads, isDirectDownloadUrl } from '@/clients/directDownloads';
+import { radius, settingsIconColors, spacing, systemSelectionBlue, systemSeparatorGray, typography } from '@/constants/theme';
 
-interface Stream { name: string; title?: string; url?: string; embed?: string; infoHash?: string; magnet?: string; magnetLink?: string; description?: string; }
+interface Stream { name: string; title?: string; url?: string; embed?: string; infoHash?: string; magnet?: string; magnetLink?: string; description?: string; fileIdx?: number; behaviorHints?: { proxyHeaders?: { request?: Record<string, string> } }; }
 interface Addon { name: string; url?: string; streamBaseUrl?: string; types?: string[]; }
 interface StreamResponse { streams?: Stream[]; }
-interface WatchHistoryResumeItem {
-    imdbid?: unknown;
-    type?: unknown;
-    season?: unknown;
-    episode?: unknown;
-    positionSeconds?: unknown;
-    playbackSettings?: unknown;
-}
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
 
 const ADDONS_KEY = StorageKeys.ADDONS_KEY;
@@ -53,41 +49,6 @@ const getStreamHash = (stream: Stream): string | undefined => {
 };
 
 const getStreamUrl = (stream: Stream): string | undefined => stream.url || stream.embed;
-
-const getWatchHistoryPosition = (
-    imdbid: string,
-    type: string,
-    season?: string,
-    episode?: string
-): number | undefined => {
-    try {
-        const historyJson = storageService.getItem(StorageKeys.WATCH_HISTORY_KEY);
-        if (!historyJson) return undefined;
-
-        const history: unknown = JSON.parse(historyJson);
-        if (!Array.isArray(history)) throw new Error('Watch history is not a list');
-
-        const item = (history as WatchHistoryResumeItem[]).find(entry =>
-            entry.imdbid === imdbid &&
-            entry.type === type &&
-            String(entry.season ?? '') === String(season ?? '') &&
-            String(entry.episode ?? '') === String(episode ?? '')
-        );
-        if (!item) return undefined;
-
-        const playbackPosition =
-            item.playbackSettings &&
-            typeof item.playbackSettings === 'object' &&
-            'positionSeconds' in item.playbackSettings
-                ? item.playbackSettings.positionSeconds
-                : undefined;
-        const position = Number(playbackPosition ?? item.positionSeconds);
-        return Number.isFinite(position) && position > 0 ? position : undefined;
-    } catch (error) {
-        console.error('Failed to read continue watching position:', error);
-        return undefined;
-    }
-};
 
 const AddonItem = React.memo(({
     item,
@@ -124,15 +85,19 @@ const StreamItem = React.memo(({
     onOpen,
     onCopy,
     onShare,
+    onDownload,
+    downloadBusy,
 }: {
     item: Stream;
     index: number;
     colors: ThemeColors;
     cardWidth: number;
     isLast: boolean;
-    onOpen: () => void;
+    onOpen: (startFromBeginning?: boolean) => void;
     onCopy: (stream: Stream) => void;
     onShare: (stream: Stream) => void;
+    onDownload: (stream: Stream) => void;
+    downloadBusy: boolean;
 }) => {
     const { name, title, description } = item;
     const quality = extractQuality(name, title);
@@ -147,9 +112,11 @@ const StreamItem = React.memo(({
     const url = getStreamUrl(item);
     const isUrlOnly = Boolean(url && !hash && !item.magnet && !item.magnetLink);
     const actions = [
-        { id: 'open', title: 'Open', image: 'play.fill' as const },
-        ...(hash || url ? [{ id: 'copy', title: hash ? 'Copy Hash' : 'Copy Url', image: 'doc.on.doc' as const }] : []),
-        ...(isUrlOnly ? [{ id: 'share', title: 'Share', image: 'square.and.arrow.up' as const }] : []),
+        { id: 'open', title: 'Open', image: 'play.fill' as const, imageColor: settingsIconColors.success },
+        { id: 'start-over', title: 'Start from Beginning', image: 'backward.end.fill' as const, imageColor: settingsIconColors.configure },
+        ...(torrentSource(item) || isDirectDownloadUrl(item.url) ? [{ id: 'download', title: 'Download', image: 'arrow.down.circle' as const, imageColor: settingsIconColors.action, attributes: { disabled: downloadBusy } }] : []),
+        ...(hash || url ? [{ id: 'copy', title: hash ? 'Copy Hash' : 'Copy Url', image: 'doc.on.doc' as const, imageColor: settingsIconColors.configure }] : []),
+        ...(isUrlOnly ? [{ id: 'share', title: 'Share', image: 'square.and.arrow.up' as const, imageColor: settingsIconColors.share }] : []),
     ];
     return (
         <RNView
@@ -159,7 +126,7 @@ const StreamItem = React.memo(({
             ]}
         >
             <Pressable
-                onPress={onOpen}
+                onPress={() => onOpen()}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${name}`}
                 style={styles.streamItem}
@@ -200,8 +167,10 @@ const StreamItem = React.memo(({
                 actions={actions}
                 onPressAction={({ nativeEvent }) => {
                     if (nativeEvent.event === 'open') onOpen();
+                    if (nativeEvent.event === 'start-over') onOpen(true);
                     if (nativeEvent.event === 'copy') onCopy(item);
                     if (nativeEvent.event === 'share') onShare(item);
+                    if (nativeEvent.event === 'download') onDownload(item);
                 }}
                 style={styles.actionMenu}
             >
@@ -226,7 +195,7 @@ const StreamListScreen = () => {
     const headerHeight = useHeaderHeight();
     const { width: screenWidth } = useWindowDimensions();
     const [pagerWidth, setPagerWidth] = useState(screenWidth);
-    const { imdbid, tmdbid, type, title, season, episode } = useLocalSearchParams<{ imdbid: string; tmdbid?: string; type: string; name: string; title: string; season?: string; episode?: string; }>();
+    const { imdbid, tmdbid, type, title, name, poster, season, episode } = useLocalSearchParams<{ imdbid: string; tmdbid?: string; type: string; name: string; title: string; poster?: string; season?: string; episode?: string; }>();
     const [addons, setAddons] = useState<Addon[]>([]);
     const [selectedAddon, setSelectedAddon] = useState<Addon | null>(null);
     const [selectedAddonIndex, setSelectedAddonIndex] = useState(0);
@@ -237,6 +206,53 @@ const StreamListScreen = () => {
     const selectedAddonIndexRef = useRef(0);
     const streamsPagerRef = useRef<ScrollViewInstance>(null);
     const router = useRouter();
+    const [downloadBusy, setDownloadBusy] = useState(false);
+    const downloadPending = useRef(false);
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
+
+    const handleDownload = useCallback(async (stream: Stream) => {
+        const source = torrentSource(stream);
+        if ((!source && !isDirectDownloadUrl(stream.url)) || downloadPending.current) return;
+        downloadPending.current = true;
+        setDownloadBusy(true);
+        try {
+            const media = {
+                title: name || title || stream.name, poster,
+                type: type === 'series' ? 'series' as const : 'movie' as const, imdbid, tmdbid,
+                season: type === 'series' ? season : undefined,
+                episode: type === 'series' ? episode : undefined,
+            };
+            if (!source) {
+                await directDownloads.start({ ...media, url: stream.url!, headers: stream.behaviorHints?.proxyHeaders?.request });
+                if (mounted.current) showAlert('Download added', 'Find it in Library → Downloads. Keep Strmify open while downloading.');
+                return;
+            }
+            // The default mode promotes any playback cache to a saved download.
+            const prepared = await rqbitClient.prepareTorrent(
+                source, stream.fileIdx,
+                season && Number.isInteger(Number(season)) ? Number(season) : null,
+                episode && Number.isInteger(Number(episode)) ? Number(episode) : null,
+            );
+            saveDownloadMetadata({
+                infoHash: prepared.infoHash, fileIdx: prepared.fileIdx,
+                length: prepared.fileLength,
+                title: name || title || stream.name, poster,
+                type: type === 'series' ? 'series' : 'movie', imdbid, tmdbid,
+                season: type === 'series' ? season : undefined,
+                episode: type === 'series' ? episode : undefined,
+            });
+            if (mounted.current) showAlert('Download started', 'Find it in Library → Downloads. Keep Strmify open while downloading; background downloading is not supported.');
+        } catch (error) {
+            if (mounted.current) showAlert('Download failed', error instanceof Error ? error.message : 'Unable to start this download. Please retry.');
+        } finally {
+            downloadPending.current = false;
+            if (mounted.current) setDownloadBusy(false);
+        }
+    }, [season, episode, name, title, poster, type, imdbid, tmdbid]);
 
     const fetchAddons = useCallback(async (): Promise<void> => {
         try {
@@ -309,12 +325,13 @@ const StreamListScreen = () => {
         selectAddon(index);
     }, [addons.length, pagerWidth, selectAddon]);
 
-    const handleStreamSelected = useCallback(async (stream: Stream, index: number): Promise<void> => {
+    const handleStreamSelected = useCallback(async (stream: Stream, index: number, startFromBeginning = false): Promise<void> => {
         triggerActionHaptic();
         const streamDataKey = `${STREAM_DATA_KEY_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2)}`;
         try {
             storageService.setItem(streamDataKey, JSON.stringify(streams));
-            const resumePosition = getWatchHistoryPosition(imdbid, type, season, episode);
+            const savedResume = getPlaybackResume({ imdbid, tmdbid, type, season, episode });
+            const resume = startFromBeginning ? { ...savedResume, positionSeconds: 0 } : savedResume;
             router.push({
                 pathname: '/stream/player',
                 params: {
@@ -326,14 +343,17 @@ const StreamListScreen = () => {
                     type,
                     season,
                     episode,
-                    ...(resumePosition ? { positionSeconds: resumePosition.toString() } : {}),
+                    ...(resume ? {
+                        positionSeconds: String(resume.positionSeconds),
+                        playbackSettings: JSON.stringify({ ...resume.playbackSettings, positionSeconds: resume.positionSeconds }),
+                    } : {}),
                 },
             });
         } catch (error) {
             console.error('Failed to open selected stream:', error);
             showAlert('Playback', 'Unable to open this stream. Please try again.');
         }
-    }, [streams, router, imdbid, type, season, episode, title]);
+    }, [streams, router, imdbid, tmdbid, type, season, episode, title]);
 
     const handleCopyStreamValue = useCallback(async (stream: Stream): Promise<void> => {
         triggerActionHaptic();
@@ -480,9 +500,11 @@ const StreamListScreen = () => {
                                                     colors={colors}
                                                     cardWidth={pagerWidth}
                                                     isLast={streamIndex === streams.length - 1}
-                                                    onOpen={() => void handleStreamSelected(item, streamIndex)}
+                                                    onOpen={(startFromBeginning = false) => void handleStreamSelected(item, streamIndex, startFromBeginning)}
                                                     onCopy={handleCopyStreamValue}
                                                     onShare={handleShareStreamUrl}
+                                                    onDownload={handleDownload}
+                                                    downloadBusy={downloadBusy}
                                                 />
                                             ))}
                                         </ScrollView>

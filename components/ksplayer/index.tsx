@@ -6,6 +6,7 @@ import { MenuView } from '@expo/ui/community/menu';
 import type { MenuComponentRef } from '@expo/ui/community/menu';
 import { WebMenu } from "@vjdev1212/media-ui-kit";
 import { styles } from "../coreplayer/styles";
+import PlaybackSourceIndicator from '@/components/coreplayer/PlaybackSourceIndicator';
 import {
     usePlayerState,
     useSubtitleState,
@@ -67,6 +68,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     title,
     isLoadingStream = false,
     loadingMessage,
+    torrentInfoHash,
+    torrentFileName,
     back: onBack,
     resumePlaybackSettings,
     pictureInPictureEnabled = true,
@@ -202,13 +205,17 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         lastKnownTimeRef.current = playerState.currentTime;
     }, [playerState.currentTime]);
 
-    // Cleanup
+    const progressOnUnmountRef = useRef({ updateProgress, duration: playerState.duration });
+    progressOnUnmountRef.current = { updateProgress, duration: playerState.duration };
+
+    // Callback or duration changes must not cancel the active seek-unlock timer.
     useEffect(() => {
         return () => {
-            if (updateProgress) {
-                updateProgress({
+            const latest = progressOnUnmountRef.current;
+            if (latest.updateProgress) {
+                latest.updateProgress({
                     positionSeconds: lastKnownTimeRef.current,
-                    durationSeconds: playerState.duration,
+                    durationSeconds: latest.duration,
                     playbackSettings: playbackSettingsRef.current
                 });
             }
@@ -216,7 +223,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             if (seekTimeoutRef.current) clearTimeout(seekTimeoutRef.current);
             if (progressUpdateTimerRef.current) clearInterval(progressUpdateTimerRef.current);
         };
-    }, [clearAllTimers, updateProgress, playerState.duration]);
+    }, [clearAllTimers]);
 
     // ─── Load custom subtitles ────────────────────────────────────────────────
     useEffect(() => {
@@ -399,12 +406,16 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     const handleProgress = useCallback((data: any) => {
         if (!playerState.isDragging && !isSeeking.current) {
+            if (!isPausedRef.current && data.currentTime > playerState.currentTime && playerState.isBuffering) {
+                playerState.setIsBuffering(false);
+                Animated.timing(bufferOpacity, { toValue: 0, duration: 200, useNativeDriver: true }).start();
+            }
             playerState.setCurrentTime(data.currentTime);
         }
-    }, [playerState]);
+    }, [bufferOpacity, playerState]);
 
     const handleBuffer = useCallback((data: any) => {
-        if (!isSeeking.current && !playerState.isDragging) {
+        if (!data.isBuffering || (!isSeeking.current && !playerState.isDragging)) {
             playerState.setIsBuffering(data.isBuffering);
             Animated.timing(bufferOpacity, {
                 toValue: data.isBuffering ? 1 : 0,
@@ -825,7 +836,11 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         </NativeButton>
 
                         <View pointerEvents="none" style={styles.titleContainer}>
-                            <Text style={styles.titleText} numberOfLines={1}>{title}</Text>
+                          <View style={styles.titleRow}>
+                            <Text style={[styles.titleText, { flexShrink: 1 }]} numberOfLines={1}>{title}</Text>
+                            <PlaybackSourceIndicator videoUrl={videoUrl} />
+                          </View>
+                          {torrentFileName && <Text style={styles.torrentFileName} numberOfLines={1}>{torrentFileName}</Text>}
                         </View>
 
                         <GlassView pointerEvents="box-none" glassEffectStyle="clear" style={styles.topRightControls}>
@@ -936,6 +951,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                     {/* Bottom progress bar */}
                     {playerState.isReady && (
                         <ProgressBar
+                            torrentInfoHash={torrentInfoHash}
                             currentTime={displayTime}
                             duration={playerState.duration}
                             sliderValue={sliderValue}
@@ -954,6 +970,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 <PlayerLoadingScreen
                     title={title}
                     message={loadingMessage}
+                    torrentInfoHash={torrentInfoHash}
                     onBack={handleBack}
                 />
             )}

@@ -1,8 +1,7 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import {
   Pressable,
-  Image,
   StyleSheet,
   Animated,
   Platform,
@@ -13,14 +12,19 @@ import { StorageKeys, storageService } from '@/utils/StorageService';
 import { View, Text, WebMenu } from '@vjdev1212/media-ui-kit';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
-import { PosterArtwork } from '@vjdev1212/media-ui-kit';
+import LibraryPoster from '@/components/LibraryPoster';
 import type { PlaybackSettings } from '@/components/coreplayer/models';
+import { progressBlue, settingsIconColors } from '@/constants/theme';
+import { rqbitClient, torrentInfoHash } from '@/clients/rqbit';
+import { getDownloadMetadata, saveDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
+import { showAlert } from '@/utils/platform';
 
 export interface WatchHistoryItem {
   title: string;
   videoUrl: string;
   streamInfoHash?: string;
   streamFileIdx?: number;
+  torrentFileName?: string;
   imdbid: string;
   tmdbid?: string;
   type: string;
@@ -42,16 +46,48 @@ type PersistedWatchHistoryItem = WatchHistoryItem & {
 interface WatchHistoryProps {
   onItemSelect: (item: WatchHistoryItem) => void;
   type: 'all' | 'movie' | 'series';
+  emptyMessage?: string;
+  coloredActions?: boolean;
 }
 
 const isValidWatchHistoryItem = (item: WatchHistoryItem): boolean =>
   Number.isFinite(item.positionSeconds) &&
   item.positionSeconds > 0;
 
-const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
+const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMessage, coloredActions = true }) => {
   const { colors, colorScheme } = useTheme();
   const [history, setHistory] = useState<WatchHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [downloads, setDownloads] = useState<DownloadMetadata[]>([]);
+  const [downloading, setDownloading] = useState(false);
+  const downloadPending = useRef(false);
+  const [torrentFileNames, setTorrentFileNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const pending = history.filter(item => item.streamInfoHash && item.streamFileIdx !== undefined && !item.torrentFileName);
+    if (!pending.length) return;
+    const loadFileNames = async () => {
+      try {
+        const torrents = await rqbitClient.listTorrents();
+        const hashes = [...new Set(pending.map(item => item.streamInfoHash!.toLowerCase()))]
+          .filter(hash => torrents.some(torrent => torrent.info_hash.toLowerCase() === hash));
+        const names: Record<string, string> = {};
+        for (const hash of hashes) {
+          if (cancelled) return;
+          try {
+            const files = await rqbitClient.getTorrentFiles(hash);
+            if (files.length > 1) files.forEach(file => {
+              names[`${hash}:${file.id}`] = file.name.split(/[\\/]/).pop() || file.name;
+            });
+          } catch { /* History remains usable when a torrent is unavailable. */ }
+        }
+        if (!cancelled) setTorrentFileNames(names);
+      } catch { /* A missing engine must not hide Continue items. */ }
+    };
+    void loadFileNames();
+    return () => { cancelled = true; };
+  }, [history]);
   const animatedValues = useRef<Map<string, Animated.Value>>(new Map()).current;
   const touchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   const didScrollRef = useRef(false);
@@ -90,6 +126,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
 
   const loadWatchHistory = async () => {
     try {
+      setDownloads(getDownloadMetadata());
       const historyJson = storageService.getItem(StorageKeys.WATCH_HISTORY_KEY);
       if (historyJson) {
         const parsed: PersistedWatchHistoryItem[] = JSON.parse(historyJson);
@@ -129,9 +166,34 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
     }
   };
 
+  const downloadTorrent = async (item: WatchHistoryItem) => {
+    const hash = item.streamInfoHash && torrentInfoHash(item.streamInfoHash);
+    if (!hash || downloadPending.current || (item.type !== 'movie' && item.type !== 'series')) return;
+    downloadPending.current = true;
+    setDownloading(true);
+    try {
+      const existing = getDownloadMetadata().some(record => record.infoHash.toLowerCase() === hash && (item.streamFileIdx === undefined || record.fileIdx === item.streamFileIdx));
+      if (existing) return;
+      const prepared = await rqbitClient.prepareTorrent(hash, item.streamFileIdx,
+        item.season ? Number(item.season) : undefined, item.episode ? Number(item.episode) : undefined);
+      saveDownloadMetadata({ infoHash: prepared.infoHash, fileIdx: prepared.fileIdx, length: prepared.fileLength,
+        title: item.title, poster: item.artwork, type: item.type, imdbid: item.imdbid,
+        tmdbid: item.tmdbid, season: item.season, episode: item.episode });
+      setDownloads(getDownloadMetadata());
+      showAlert('Download started', 'You can track this torrent in Library → Downloads. Keep Strmify in the foreground to download.');
+    } catch {
+      showAlert('Unable to start download', 'Please try again. If the torrent is no longer available, select another stream.');
+    } finally {
+      downloadPending.current = false;
+      setDownloading(false);
+    }
+  };
+
   const handleHistoryMenuAction = useCallback((item: WatchHistoryItem, itemKey: string, actionId: string) => {
     if (actionId === 'continue') {
       onItemSelect(item);
+    } else if (actionId === 'start-over') {
+      onItemSelect({ ...item, positionSeconds: 0, playbackSettings: item.playbackSettings ? { ...item.playbackSettings, positionSeconds: 0 } : undefined });
     } else if (actionId === 'details' && item.tmdbid) {
       router.push({
         pathname: item.type === 'series' ? '/series/details' : '/movie/details',
@@ -142,12 +204,20 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
         pathname: item.type === 'series' ? '/series/details' : '/movie/details',
         params: { tmdbid: item.imdbid },
       });
+    } else if (actionId === 'download') {
+      void downloadTorrent(item);
     } else if (actionId === 'clear') {
       void removeHistoryItem(item, itemKey);
     }
-  }, [onItemSelect, removeHistoryItem]);
+  }, [onItemSelect, removeHistoryItem, downloadTorrent]);
 
-  if (isLoading || history.length === 0) return null;
+  if (isLoading) return null;
+  if (history.length === 0) return emptyMessage ? (
+    <View style={{ padding: 32, alignItems: 'center', gap: 12 }}>
+      <Ionicons name="time-outline" size={40} color={colors.textMuted} />
+      <Text style={{ color: colors.textMuted }}>{emptyMessage}</Text>
+    </View>
+  ) : null;
 
   return (
     <View style={styles.section}>
@@ -161,18 +231,24 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
             ? item.title.match(/^(.*)\s\((\d{4})\)$/)
             : null;
           const displayTitle = movieTitleMatch?.[1] ?? item.title;
+          const fileName = item.streamInfoHash ? item.torrentFileName ?? torrentFileNames[`${item.streamInfoHash.toLowerCase()}:${item.streamFileIdx}`] : undefined;
           const year = movieTitleMatch?.[2];
           const progressPercentage = Number.isFinite(durationSeconds) && durationSeconds > 0
             ? Math.min(100, Math.max(0, (watchedSeconds / durationSeconds) * 100))
             : 0;
           const menuActions: MenuAction[] = [
-            { id: 'continue', title: 'Continue Watching', image: 'play' },
-            { id: 'details', title: item.type === 'series' ? 'Go to TV Show' : 'Go to Movie', image: 'arrow.up.right' },
+            { id: 'continue', title: 'Continue Watching', image: 'play', imageColor: coloredActions ? settingsIconColors.success : undefined },
+            { id: 'start-over', title: 'Start from Beginning', image: 'backward.end.fill', imageColor: coloredActions ? settingsIconColors.configure : undefined },
+            ...(item.streamInfoHash && torrentInfoHash(item.streamInfoHash) && (item.type === 'movie' || item.type === 'series') && !downloads.some(record =>
+              record.infoHash.toLowerCase() === torrentInfoHash(item.streamInfoHash!) && (item.streamFileIdx === undefined || record.fileIdx === item.streamFileIdx))
+              ? [{ id: 'download', title: downloading ? 'Starting download…' : 'Download', image: 'arrow.down.circle' as const,
+                imageColor: coloredActions ? settingsIconColors.downloads : undefined, attributes: { disabled: downloading } }] : []),
+            { id: 'details', title: item.type === 'series' ? 'Go to TV Show' : 'Go to Movie', image: 'arrow.up.right', imageColor: coloredActions ? settingsIconColors.action : undefined },
             {
               id: 'clear',
               title: 'Clear',
               image: 'trash',
-              imageColor: colors.danger,
+              imageColor: coloredActions ? colors.danger : undefined,
               attributes: { destructive: true },
             },
           ];
@@ -212,25 +288,16 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
                     }}
                   >
                     <View style={[styles.imageContainer, { width: POSTER_WIDTH, height: POSTER_HEIGHT, backgroundColor: colors.background }]}>
-                      <PosterArtwork key={item.artwork} style={styles.artworkFrame} borderRadius={12}>
-                        {(onImageLoad) => (
-                          <Image
-                            source={{ uri: item.artwork }}
-                            onLoad={onImageLoad}
-                            resizeMethod="resize"
-                            style={styles.backdrop}
-                            resizeMode="cover"
-                          />
-                        )}
-                      </PosterArtwork>
+                      <LibraryPoster uri={item.artwork} />
                     </View>
                     <View style={styles.infoContainer}>
                       <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{displayTitle}</Text>
+                      {fileName && <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={2}>{fileName}</Text>}
                       <Text style={[styles.mediaType, { color: colors.textMuted }]}>{item.type === 'series' ? 'TV Show' : 'Movie'}</Text>
                       {year && <Text style={[styles.year, { color: colors.text }]}>{year}</Text>}
                       <View style={styles.progressRow}>
                         <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
-                          <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: colors.primary }]} />
+                          <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: progressBlue }]} />
                         </View>
                         <Text style={[styles.progressPercentage, { color: colors.textMuted }]}>{Math.round(progressPercentage)}%</Text>
                       </View>
@@ -269,25 +336,16 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
                 }}
                     >
                 <View style={[styles.imageContainer, { width: POSTER_WIDTH, height: POSTER_HEIGHT, backgroundColor: colors.background }]}>
-                  <PosterArtwork key={item.artwork} style={styles.artworkFrame} borderRadius={12}>
-                    {(onImageLoad) => (
-                      <Image
-                        source={{ uri: item.artwork }}
-                        onLoad={onImageLoad}
-                        resizeMethod="resize"
-                        style={styles.backdrop}
-                        resizeMode="cover"
-                      />
-                    )}
-                  </PosterArtwork>
+                  <LibraryPoster uri={item.artwork} />
                 </View>
                   <View style={styles.infoContainer}>
                     <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{displayTitle}</Text>
+                    {fileName && <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={2}>{fileName}</Text>}
                     <Text style={[styles.mediaType, { color: colors.textMuted }]}>{item.type === 'series' ? 'TV Show' : 'Movie'}</Text>
                     {year && <Text style={[styles.year, { color: colors.text }]}>{year}</Text>}
                     <View style={styles.progressRow}>
                       <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
-                        <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: colors.primary }]} />
+                        <View style={[styles.progressFill, { width: `${progressPercentage}%`, backgroundColor: progressBlue }]} />
                       </View>
                       <Text style={[styles.progressPercentage, { color: colors.textMuted }]}>
                         {Math.round(progressPercentage)}%
@@ -318,7 +376,7 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type }) => {
                           title,
                           icon: image === 'trash' ? 'trash-outline' : image === 'arrow.up.right' ? 'arrow-forward-outline' : 'play-outline',
                           titleColor: id === 'clear' ? colors.danger : undefined,
-                          iconColor: id === 'clear' ? colors.danger : undefined,
+                          iconColor: coloredActions && id === 'clear' ? colors.danger : undefined,
                         }))}
                         onPressAction={(actionId) => handleHistoryMenuAction(item, itemKey, actionId)}
                       >
@@ -356,7 +414,7 @@ const styles = StyleSheet.create({
   menuActionSlot: { zIndex: 2, width: 56, minWidth: 56, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 4 },
   menuButton: { zIndex: 2, width: 40, minHeight: 48, alignItems: 'center', justifyContent: 'flex-start' },
   infoContainer: { flex: 1, gap: 4, paddingTop: 4, paddingRight: 16 },
-  title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
+  title: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
   mediaType: { fontSize: 14, lineHeight: 19 },
   year: { fontSize: 14, lineHeight: 19, opacity: 0.6, fontWeight: '500' },
   progressRow: { width: '85%', flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },

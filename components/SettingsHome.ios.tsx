@@ -22,10 +22,10 @@ type SettingsRoute =
   | '/settings/mediaplayer'
   | '/settings/appearance'
   | '/settings/home'
-  | '/settings/stremioserver'
   | '/settings/opensubtitles'
   | '/settings/downloads'
   | '/settings/contact'
+  | '/settings/credits'
   | '/settings/disclaimer'
   | '/settings/donate';
 
@@ -50,20 +50,24 @@ const settingsSections: {
     {
       title: 'Integrations',
       items: [
-        { title: 'Stremio', route: '/settings/stremioserver', icon: 'server.rack', color: settingsIconColors.stremio },
         { title: 'OpenSubtitles', route: '/settings/opensubtitles', icon: 'captions.bubble', color: settingsIconColors.subtitles },
       ],
     },
     {
-      title: 'Resources',
-      items: [{ title: 'Downloads', route: '/settings/downloads', icon: 'arrow.down.circle', color: settingsIconColors.downloads }],
+      title: 'Information',
+      items: [
+        { title: 'Releases', route: '/settings/downloads', icon: 'arrow.down.circle', color: settingsIconColors.downloads },
+        { title: 'Credits', route: '/settings/credits', icon: 'heart', color: settingsIconColors.action },
+        ...(process.env.EXPO_PUBLIC_SHOW_CONTACT === 'true' ? [
+          { title: 'Contact', route: '/settings/contact' as const, icon: 'envelope' as const, color: settingsIconColors.contact },
+          { title: 'Disclaimer', route: '/settings/disclaimer' as const, icon: 'info.circle' as const, color: settingsIconColors.disclaimer },
+        ] : []),
+      ],
     },
     ...(process.env.EXPO_PUBLIC_SHOW_CONTACT === 'true'
       ? [{
-        title: 'About',
+        title: 'Support',
         items: [
-          { title: 'Contact', route: '/settings/contact' as const, icon: 'envelope' as const, color: settingsIconColors.contact },
-          { title: 'Disclaimer', route: '/settings/disclaimer' as const, icon: 'info.circle' as const, color: settingsIconColors.disclaimer },
           { title: 'Donate', route: '/settings/donate' as const, icon: 'heart' as const, color: settingsIconColors.donate },
         ],
       }]
