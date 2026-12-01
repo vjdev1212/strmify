@@ -18,9 +18,9 @@ test -f "$MANIFEST"
 command -v rustup >/dev/null || { echo 'Install rustup before building rqbit.' >&2; exit 1; }
 rustup toolchain install "$TOOLCHAIN" --profile minimal
 
-# Bootstrap a real resolver-produced lock once; never invent or silently update it.
-# Download and commit the first CI Cargo.lock artifact for reproducible future builds.
-if [[ ! -f "$MODULE/rust/Cargo.lock" ]]; then
+# Until a lockfile is committed, regenerate any cached bootstrap lock so manifest
+# changes cannot leave --locked builds using a stale dependency graph.
+if [[ ! -f "$MODULE/rust/Cargo.lock" ]] || ! git -C "$ROOT" ls-files --error-unmatch modules/strmify-rqbit/rust/Cargo.lock >/dev/null 2>&1; then
   cargo "+$TOOLCHAIN" generate-lockfile --manifest-path "$MANIFEST"
   echo 'Generated Cargo.lock: commit the CI artifact to modules/strmify-rqbit/rust/Cargo.lock.'
 fi

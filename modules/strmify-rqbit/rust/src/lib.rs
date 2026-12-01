@@ -44,7 +44,7 @@ fn start(directory: PathBuf) -> Result<String> {
         }).await?;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
-        let http = tokio::spawn(HttpApi::new(Api::new(session.clone(), None), None)
+        let http = tokio::spawn(HttpApi::new(Api::new(session.clone(), None, None), None)
             .make_http_api_and_run(listener, None));
         Ok::<_, anyhow::Error>((session, http, url))
     })?;

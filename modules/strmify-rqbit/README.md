@@ -22,12 +22,15 @@ The embedded Rust crate in [rust](./rust) is part of this module and provides:
 
 - Library name `strmify_rqbit`, crate types `staticlib` and `cdylib`.
 - Rust edition 2021 and crates.io `librqbit = "=8.1.1"` with default features
-  disabled and only `rust-tls` / `http-api` enabled. Bind the HTTP listener with
+  disabled and `rust-tls`, `http-api`, and `tracing-subscriber-utils` enabled.
+  The HTTP API requires the tracing utilities even without a log subscriber;
+  Serde's `rc` feature is enabled for its `Arc<str>` streaming parameters.
+  Bind the HTTP listener with
   `tokio::net::TcpListener`, matching that release's API.
 - The C ABI declared in [strmify_rqbit.h](./ios/include/strmify_rqbit.h).
 - JNI instance methods `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStart`
   (String directory to JSON String) and `Java_expo_modules_strmifyrqbit_RqbitModule_nativeStop`.
-- A committed Cargo.lock for the build script's `--locked` builds. If absent,
+- A committed Cargo.lock for the build script's `--locked` builds. If absent or untracked,
   the script runs `cargo generate-lockfile` before building. Download the first
   CI Cargo.lock artifact and commit it at `rust/Cargo.lock`; all subsequent
   builds use that committed resolution. No lockfile is fabricated locally.
