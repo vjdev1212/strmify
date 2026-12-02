@@ -223,6 +223,8 @@ HLS (`.m3u8`), DASH (`.mpd`), embedded web pages, and DRM-protected offline medi
 
 ### Important Notes
 
+- **CI builds:** Use the four manual [GitHub Actions build workflows](.github/workflows/). See [build setup, secrets, and artifact names](.github/BUILDING.md) before running them.
+
 - **Torrent Streams:** Both `infoHash` and `magnet` are supported. Provide at least one
 - **Torrent Engine:** rqbit runs on-device. Streaming and downloads are foreground-only; no external server configuration is needed
 - **Stream Format:** Strmify handles both torrent and direct stream formats automatically

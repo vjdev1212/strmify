@@ -124,7 +124,7 @@ Tests are not required by default. Prefer `npx tsc --noEmit`, targeted builds, a
 
 ## Native And Build Rules
 
-- Be careful with `app.json`, `eas.json`, `codemagic.yaml`, and Expo plugin changes. They affect builds and releases.
+- Be careful with `app.json`, `eas.json`, `.github/workflows/`, and Expo plugin changes. They affect builds and releases.
 - Do not edit generated native folders unless they are intentionally present and owned by the repo.
 - Changes under `plugins/ksplayer-bridge/` can affect iOS compilation; verify with iOS build tooling when practical.
 - Keep Android cleartext/local-network behavior aligned with the current streaming-server requirements.

@@ -1,0 +1,134 @@
+name: Strmify Android Development Build
+'on':
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: '${{ github.workflow }}-${{ github.ref }}'
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      APP_VARIANT: development
+      DEV_APP_NAME: Strmify Dev
+      DEV_BUNDLE_ID: com.vijayyuvi.strmify.dev
+      EXPO_PUBLIC_TMDB_API_KEY: '${{ secrets.EXPO_PUBLIC_TMDB_API_KEY || vars.EXPO_PUBLIC_TMDB_API_KEY }}'
+      EXPO_PUBLIC_OPENSUBTITLES_API_KEY: '${{ secrets.EXPO_PUBLIC_OPENSUBTITLES_API_KEY || vars.EXPO_PUBLIC_OPENSUBTITLES_API_KEY }}'
+      EXPO_PUBLIC_OPENSUBTITLES_USER_AGENT: '${{ secrets.EXPO_PUBLIC_OPENSUBTITLES_USER_AGENT || vars.EXPO_PUBLIC_OPENSUBTITLES_USER_AGENT }}'
+      EXPO_PUBLIC_SHOW_CONTACT: '${{ secrets.EXPO_PUBLIC_SHOW_CONTACT || vars.EXPO_PUBLIC_SHOW_CONTACT }}'
+      EXPO_PUBLIC_REPORT_BUG_URL: '${{ secrets.EXPO_PUBLIC_REPORT_BUG_URL || vars.EXPO_PUBLIC_REPORT_BUG_URL }}'
+      EXPO_PUBLIC_BUY_ME_COFFEE: '${{ secrets.EXPO_PUBLIC_BUY_ME_COFFEE || vars.EXPO_PUBLIC_BUY_ME_COFFEE }}'
+    steps:
+      - name: Checkout Strmify
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: latest
+      - name: Configure Android SDK
+        run: |-
+          : "${ANDROID_HOME:?Android SDK is required on the runner}"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          command -v sdkmanager
+      - name: Cache rqbit Rust dependencies and build output
+        uses: actions/cache@v4
+        with:
+          path: |-
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            ~/.rustup
+            modules/strmify-rqbit/rust/target
+          key: '${{ runner.os }}-${{ runner.arch }}-rqbit-${{ hashFiles(''scripts/build-rqbit.sh'', ''modules/strmify-rqbit/rust/Cargo.lock'', ''modules/strmify-rqbit/rust/Cargo.toml'', ''modules/strmify-rqbit/rust/src/**'', ''modules/strmify-rqbit/rust/vendor/**'') }}'
+          restore-keys: '${{ runner.os }}-${{ runner.arch }}-rqbit-'
+      - name: Checkout media-ui-kit
+        run: |-
+          git clone --depth 1 https://github.com/vjdev1212/media-ui-kit.git "$GITHUB_WORKSPACE/../media-ui-kit"
+          test -f "$GITHUB_WORKSPACE/../media-ui-kit/package.json"
+      - name: Install dependencies
+        run: npm install --force
+      - name: Install Expo CLI
+        run: npm install -g @expo/cli@latest --force
+      - name: Extract app version from app.json
+        run: |-
+          if [ -f "app.json" ]; then
+            APP_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('app.json', 'utf8')).expo.version")
+            APP_NAME=$(node -p "JSON.parse(require('fs').readFileSync('app.json', 'utf8')).expo.name.replace(/[^a-zA-Z0-9]/g, '')")
+            echo " App Name: $APP_NAME"
+            echo " Version: $APP_VERSION"
+            echo "APP_VERSION=$APP_VERSION" >> $GITHUB_ENV
+            echo "APP_NAME=$APP_NAME" >> $GITHUB_ENV
+          else
+            echo "  app.json not found, using default values"
+            echo "APP_VERSION=1.0.0" >> $GITHUB_ENV
+            echo "APP_NAME=Strmify" >> $GITHUB_ENV
+          fi
+      - name: Set dev app name and bundle identifier
+        run: |-
+          node -e "
+          const fs = require('fs');
+          const j = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+          j.expo.name = process.env.DEV_APP_NAME;
+          j.expo.android = { ...j.expo.android, package: process.env.DEV_BUNDLE_ID };
+          fs.writeFileSync('app.json', JSON.stringify(j, null, 2));
+          "
+          grep -E '"(name|package)"' app.json
+      - name: Build embedded rqbit (Android)
+        run: |-
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.1.12297006"
+          sdkmanager "ndk;27.1.12297006"
+          bash scripts/build-rqbit.sh android
+      - name: Clean and generate Android project
+        run: |-
+          rm -rf ios android .expo
+          npx expo prebuild --platform android
+      - name: Build Android debug APK
+        run: |-
+          cd android
+          ./gradlew assembleDebug -x configureCMakeDebug -Pandroid.overridePathCheck=true
+
+          BUILD_OUTPUT="app/build/outputs/apk/debug"
+
+          if [ -f "$BUILD_OUTPUT/app-debug.apk" ]; then
+            APK_NAME="${APP_NAME}_Dev_v${APP_VERSION}_debug.apk"
+            cp "$BUILD_OUTPUT/app-debug.apk" "../$APK_NAME"
+            echo " Debug APK created: $APK_NAME"
+            ln -sf "$APK_NAME" "../latest-debug.apk"
+          else
+            echo " Failed to create debug APK"
+            exit 1
+          fi
+      - name: Upload build artifacts
+        if: '${{ always() }}'
+        uses: actions/upload-artifact@v4
+        with:
+          name: 'strmify-android-dev-${{ env.APP_NAME }}-v${{ env.APP_VERSION }}'
+          path: |-
+            modules/strmify-rqbit/rust/Cargo.lock
+            *.apk
+            android/app/build/outputs/**/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
