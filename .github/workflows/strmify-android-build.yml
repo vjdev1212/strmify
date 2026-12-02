@@ -24,7 +24,7 @@ jobs:
       EXPO_PUBLIC_BUY_ME_COFFEE: '${{ secrets.EXPO_PUBLIC_BUY_ME_COFFEE || vars.EXPO_PUBLIC_BUY_ME_COFFEE }}'
     steps:
       - name: Checkout Strmify
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Set up Node.js LTS
@@ -45,7 +45,7 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           command -v sdkmanager
       - name: Cache rqbit Rust dependencies and build output
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |-
             ~/.cargo/registry
@@ -180,7 +180,7 @@ jobs:
           fi
       - name: Upload build artifacts
         if: '${{ always() }}'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: 'strmify-android-build-${{ steps.app-metadata.outputs.name }}-v${{ steps.app-metadata.outputs.version }}'
           path: |-

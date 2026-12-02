@@ -28,7 +28,7 @@ jobs:
       RQBIT_IOS_DEVICE_ONLY: '1'
     steps:
       - name: Checkout Strmify
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Set up Node.js LTS
@@ -47,12 +47,12 @@ jobs:
         run: 'echo "key=$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version; } | shasum -a 256 | cut -d " " -f 1)" >> "$GITHUB_OUTPUT"'
       - name: Restore compiled rqbit device framework
         id: rqbit-framework
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: modules/strmify-rqbit/ios/Frameworks/StrmifyRqbitCore.xcframework
           key: '${{ runner.os }}-${{ runner.arch }}-rqbit-ios-device-v1-${{ steps.apple-toolchain.outputs.key }}-${{ hashFiles(''scripts/build-rqbit.sh'', ''modules/strmify-rqbit/rust/Cargo.lock'', ''modules/strmify-rqbit/rust/Cargo.toml'', ''modules/strmify-rqbit/rust/src/**'', ''modules/strmify-rqbit/rust/vendor/**'', ''modules/strmify-rqbit/ios/include/**'', ''modules/strmify-rqbit/ios/StrmifyRqbit.podspec'') }}'
       - name: Cache CocoaPods downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |-
             ~/Library/Caches/CocoaPods
@@ -60,7 +60,7 @@ jobs:
           key: '${{ runner.os }}-pods-${{ steps.apple-toolchain.outputs.key }}-${{ hashFiles(''package-lock.json'', ''plugins/**'', ''modules/**/ios/*.podspec'') }}'
           restore-keys: '${{ runner.os }}-pods-${{ steps.apple-toolchain.outputs.key }}-'
       - name: Cache rqbit Rust toolchain and dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |-
             ~/.cargo/registry
@@ -118,7 +118,7 @@ jobs:
         if: '${{ steps.rqbit-framework.outputs.cache-hit != ''true'' }}'
       - name: Save compiled rqbit device framework
         if: '${{ steps.rqbit-framework.outputs.cache-hit != ''true'' }}'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: modules/strmify-rqbit/ios/Frameworks/StrmifyRqbitCore.xcframework
           key: '${{ steps.rqbit-framework.outputs.cache-primary-key }}'
@@ -197,7 +197,7 @@ jobs:
           echo "Development ZIP created: $ZIP_FILE"
       - name: Upload build artifacts
         if: '${{ always() }}'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: 'strmify-ios-dev-${{ steps.app-metadata.outputs.name }}-v${{ steps.app-metadata.outputs.version }}'
           path: |-
