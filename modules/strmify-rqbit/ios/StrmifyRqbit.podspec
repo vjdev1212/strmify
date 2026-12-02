@@ -2,7 +2,8 @@ framework_path = File.join(__dir__, 'Frameworks/StrmifyRqbitCore.xcframework')
 unless File.file?(File.join(framework_path, 'Info.plist'))
   raise 'Missing rqbit XCFramework. Run bash scripts/build-rqbit.sh ios before Expo prebuild or pod install.'
 end
-%w[ios-arm64 ios-arm64_x86_64-simulator].each do |slice|
+required_slices = ENV['RQBIT_IOS_DEVICE_ONLY'] == '1' ? %w[ios-arm64] : %w[ios-arm64 ios-arm64_x86_64-simulator]
+required_slices.each do |slice|
   %w[libstrmify_rqbit.a Headers/strmify_rqbit.h Headers/module.modulemap].each do |file|
     unless File.file?(File.join(framework_path, slice, file))
       raise "Incomplete rqbit XCFramework (#{slice}/#{file}). Re-run bash scripts/build-rqbit.sh ios."

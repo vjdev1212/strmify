@@ -4,8 +4,8 @@ The four manual workflows replace the former Codemagic pipelines:
 
 | Workflow | Runner | Outputs |
 | --- | --- | --- |
-| Strmify iOS Build | macOS, latest installed stable Xcode | Unsigned Release IPA, IPA ZIP, Xcode archive, Cargo.lock |
-| Strmify iOS Development Build | macOS, latest installed stable Xcode | Unsigned Debug IPA, IPA ZIP, Cargo.lock |
+| Strmify iOS Build | macOS, latest installed stable Xcode | Unsigned Release .ipa and .ipa.zip only |
+| Strmify iOS Development Build | macOS, latest installed stable Xcode | Unsigned Debug .ipa and .ipa.zip only |
 | Strmify Android Build | Ubuntu, latest Temurin Java | Release APK, AAB, Gradle outputs, Cargo.lock |
 | Strmify Android Development Build | Ubuntu, latest Temurin Java | Debug APK, Gradle outputs, Cargo.lock |
 
@@ -71,18 +71,40 @@ already-installed or store-published app.
 
 Download the artifact bundle from the completed run. Filenames are unchanged:
 
-- iOS release: `<APP_NAME>_v<APP_VERSION>.ipa`, matching `.zip`, and `latest.ipa`.
-- iOS dev: `<APP_NAME>_Dev_v<APP_VERSION>.ipa`, matching `.zip`, and `latest-dev.ipa`.
+- iOS release: `<APP_NAME>_v<APP_VERSION>.ipa` and `<APP_NAME>_v<APP_VERSION>.ipa.zip`.
+- iOS dev: `<APP_NAME>_Dev_v<APP_VERSION>.ipa` and `<APP_NAME>_Dev_v<APP_VERSION>.ipa.zip`.
 - Android release: `<APP_NAME>_v<APP_VERSION>_release.apk`, corresponding
   `_release.aab`, `latest-release.apk`, and `latest-release.aab`.
 - Android dev: `<APP_NAME>_Dev_v<APP_VERSION>_debug.apk` and `latest-debug.apk`.
 
 GitHub wraps uploaded files in an artifact download, retained for 14 days. IPA and
-ZIP packaging remains unchanged. The release Xcode archive is also provided as a
-`.xcarchive.tar.gz` to preserve permissions and symlinks during artifact download.
+ZIP files contain the corresponding IPA. iOS artifact uploads exclude Xcode
+archives, Cargo.lock, and the duplicate latest IPA aliases.
 These workflows do not publish GitHub Releases or submit to app stores.
 
 ## Validation
+
+### iOS build-time optimizations
+
+The IPA workflows set `RQBIT_IOS_DEVICE_ONLY=1`, compiling only the arm64 device
+slice. Local `bash scripts/build-rqbit.sh ios` still builds device and simulator
+slices by default. The podspec validates the slices required by the selected mode.
+
+The compiled device XCFramework is cached using its Rust sources, lockfile, build
+script, public headers, podspec, runner architecture, Xcode version, and iOS SDK.
+An exact cache hit skips Rust compilation entirely. The framework cache is saved
+immediately after compilation, so later app-build failures do not discard it.
+Large Rust target directories are no longer transferred by the iOS dependency cache.
+
+CocoaPods downloads are cached. Expo prebuild uses `--no-install`, followed by one
+explicit pod installation. The workflows use the project's Expo CLI rather than
+installing another global copy, download Metal only when unavailable, and enable
+Xcode parallel jobs and build timing summaries. No simulator support is removed
+from normal local builds, and the uploaded IPA filenames remain unchanged.
+
+The first run, or a run after native/toolchain changes, still needs a cold build.
+Use the workflow step durations and Xcode timing summary to identify any remaining
+bottleneck; a specific overall build duration is not guaranteed.
 
 The workflows can be checked with actionlint before starting paid builds. Actual
 Xcode, Android, signing, and installation verification still requires a runner

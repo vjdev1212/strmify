@@ -64,6 +64,7 @@ jobs:
       - name: Install Expo CLI
         run: npm install -g @expo/cli@latest --force
       - name: Extract app version from app.json
+        id: app-metadata
         run: |-
           if [ -f "app.json" ]; then
             APP_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('app.json', 'utf8')).expo.version")
@@ -74,9 +75,13 @@ jobs:
             echo "APP_NAME=$APP_NAME" >> $GITHUB_ENV
           else
             echo "  app.json not found, using default values"
-            echo "APP_VERSION=1.0.0" >> $GITHUB_ENV
-            echo "APP_NAME=Strmify" >> $GITHUB_ENV
+            APP_VERSION=1.0.0
+            APP_NAME=Strmify
+            echo "APP_VERSION=$APP_VERSION" >> $GITHUB_ENV
+            echo "APP_NAME=$APP_NAME" >> $GITHUB_ENV
           fi
+          echo "name=$APP_NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
       - name: Build embedded rqbit (Android)
         run: |-
           set -euo pipefail
@@ -177,7 +182,7 @@ jobs:
         if: '${{ always() }}'
         uses: actions/upload-artifact@v4
         with:
-          name: 'strmify-android-build-${{ env.APP_NAME }}-v${{ env.APP_VERSION }}'
+          name: 'strmify-android-build-${{ steps.app-metadata.outputs.name }}-v${{ steps.app-metadata.outputs.version }}'
           path: |-
             modules/strmify-rqbit/rust/Cargo.lock
             *.apk

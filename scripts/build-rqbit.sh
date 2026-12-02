@@ -28,6 +28,9 @@ if [[ "$PLATFORM" == ios ]]; then
   [[ "$(uname -s)" == Darwin ]] || { echo 'iOS packaging requires macOS and Xcode.' >&2; exit 1; }
   export IPHONEOS_DEPLOYMENT_TARGET=16.4
   targets=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios)
+  if [[ "${RQBIT_IOS_DEVICE_ONLY:-0}" == 1 ]]; then
+    targets=(aarch64-apple-ios)
+  fi
   rustup target add --toolchain "$TOOLCHAIN" "${targets[@]}"
   for target in "${targets[@]}"; do
     cargo "+$TOOLCHAIN" build --manifest-path "$MANIFEST" --locked --release --lib --target "$target"
@@ -41,19 +44,24 @@ module StrmifyRqbitCore {
   export *
 }
 MODULEMAP
-  xcrun lipo -create \
+  framework_args=(-library "$CARGO_TARGET_DIR/aarch64-apple-ios/release/libstrmify_rqbit.a" -headers "$staging/headers")
+  slices=(ios-arm64)
+  if [[ "${RQBIT_IOS_DEVICE_ONLY:-0}" != 1 ]]; then
+    xcrun lipo -create \
     "$CARGO_TARGET_DIR/aarch64-apple-ios-sim/release/libstrmify_rqbit.a" \
     "$CARGO_TARGET_DIR/x86_64-apple-ios/release/libstrmify_rqbit.a" \
     -output "$staging/simulator/libstrmify_rqbit.a"
+    framework_args+=(-library "$staging/simulator/libstrmify_rqbit.a" -headers "$staging/headers")
+    slices+=(ios-arm64_x86_64-simulator)
+  fi
   # Delete only the generated bundle owned by this script, never native app projects.
   rm -rf "$MODULE/ios/Frameworks/StrmifyRqbitCore.xcframework"
   xcodebuild -create-xcframework \
-    -library "$CARGO_TARGET_DIR/aarch64-apple-ios/release/libstrmify_rqbit.a" -headers "$staging/headers" \
-    -library "$staging/simulator/libstrmify_rqbit.a" -headers "$staging/headers" \
+    "${framework_args[@]}" \
     -output "$MODULE/ios/Frameworks/StrmifyRqbitCore.xcframework"
-  # Verify both static-library slices retain the public C module and header.
+  # Verify every requested slice retains the public C module and header.
   bundle="$MODULE/ios/Frameworks/StrmifyRqbitCore.xcframework"
-  for slice in ios-arm64 ios-arm64_x86_64-simulator; do
+  for slice in "${slices[@]}"; do
     test -s "$bundle/$slice/libstrmify_rqbit.a"
     cmp "$staging/headers/strmify_rqbit.h" "$bundle/$slice/Headers/strmify_rqbit.h"
     cmp "$staging/headers/module.modulemap" "$bundle/$slice/Headers/module.modulemap"
