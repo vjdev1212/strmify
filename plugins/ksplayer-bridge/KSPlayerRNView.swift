@@ -72,6 +72,8 @@ class KSPlayerRNView: UIView {
     private var nowPlayingArtwork: MPMediaItemArtwork?
     private var lastNowPlayingSecond: Double = -1
     private var isDisposed = false
+    private var originalBrightness: CGFloat?
+    private var originalAdjustmentIndicatorHidden: Bool?
 
     private lazy var playerView: IOSVideoPlayerView = {
         let view = IOSVideoPlayerView()
@@ -84,11 +86,15 @@ class KSPlayerRNView: UIView {
     // MARK: - Brightness / Volume
 
     func setBrightness(_ value: CGFloat) {
+        guard !isDisposed, value.isFinite else { return }
+        if originalBrightness == nil { originalBrightness = UIScreen.main.brightness }
         UIScreen.main.brightness = max(0, min(1, value))
     }
 
     func setVolume(_ value: Float) {
-        volumeSlider?.value = max(0, min(1, value))
+        guard !isDisposed, value.isFinite else { return }
+        volumeSlider?.setValue(max(0, min(1, value)), animated: false)
+        volumeSlider?.sendActions(for: .valueChanged)
     }
 
     private lazy var volumeSlider: UISlider? = {
@@ -118,6 +124,14 @@ class KSPlayerRNView: UIView {
     override func willMove(toSuperview newSuperview: UIView?) {
         if newSuperview == nil, superview != nil {
             isDisposed = true
+            if let originalBrightness {
+                UIScreen.main.brightness = originalBrightness
+                self.originalBrightness = nil
+            }
+            if let originalAdjustmentIndicatorHidden {
+                BrightnessVolume.shared.progressView.isHidden = originalAdjustmentIndicatorHidden
+                self.originalAdjustmentIndicatorHidden = nil
+            }
             artworkTask?.cancel()
             artworkTask = nil
             nowPlayingArtwork = nil
@@ -153,6 +167,10 @@ class KSPlayerRNView: UIView {
     private func setupPlayer() {
         guard !hasSetup else { return }
         hasSetup = true
+
+        // React renders the adjustment sliders; KSPlayer also observes system changes.
+        originalAdjustmentIndicatorHidden = BrightnessVolume.shared.progressView.isHidden
+        BrightnessVolume.shared.progressView.isHidden = true
 
         backgroundColor = .black
         addSubview(playerView)

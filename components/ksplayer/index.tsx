@@ -40,6 +40,8 @@ import { SkipBanner } from "../introdb/skipBanner";
 import { useIntroDB } from "../introdb/useIntroDb";
 import { isPictureInPictureSupported } from "@/utils/MediaPlayer";
 import type { PlaybackSettings } from "../coreplayer/models";
+import PlayerAdjustmentGestures from '@/components/coreplayer/player-adjustment-gestures';
+import type { KSPlayerRef } from '@/components/ksplayer/KSPlayerView';
 
 const { KSPlayerView: VideoComponent } = require('@/components/ksplayer/KSPlayerView');
 
@@ -82,7 +84,14 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     onStreamChange,
     tvShow
 }) => {
-    const videoRef = useRef<any>(null);
+    const videoRef = useRef<KSPlayerRef>(null);
+    const [deviceLevels, setDeviceLevels] = useState({ brightness: 0.5, volume: 0.5 });
+    const handleBrightnessChange = useCallback((value: number) => {
+        videoRef.current?.setBrightness(value);
+    }, []);
+    const handleVolumeChange = useCallback((value: number) => {
+        videoRef.current?.setVolume(value);
+    }, []);
     const shouldAutoHideControls = useRef(true);
     const isSeeking = useRef(false);
     const isHideControlsScheduled = useRef(false);
@@ -326,6 +335,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     // ─── Video event handlers ─────────────────────────────────────────────────
 
     const handleLoad = useCallback((data: any) => {
+        setDeviceLevels(previous => ({
+            brightness: typeof data.brightness === 'number' && Number.isFinite(data.brightness) ? data.brightness : previous.brightness,
+            volume: typeof data.volume === 'number' && Number.isFinite(data.volume) ? data.volume : previous.volume,
+        }));
         playerState.setIsReady(true);
         playerState.setDuration(data.duration);
         playerState.setIsBuffering(false);
@@ -818,10 +831,12 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             />
 
             {!isLoadingStream && playerState.isReady ? (
-                <TouchableOpacity
-                    style={styles.touchArea}
-                    activeOpacity={1}
-                    onPress={handleOverlayPress}
+                <PlayerAdjustmentGestures
+                    brightness={deviceLevels.brightness}
+                    volume={deviceLevels.volume}
+                    onBrightnessChange={handleBrightnessChange}
+                    onVolumeChange={handleVolumeChange}
+                    onTap={handleOverlayPress}
                 />
             ) : null}
 

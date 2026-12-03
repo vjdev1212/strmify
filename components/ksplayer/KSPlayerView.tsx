@@ -36,6 +36,8 @@ export interface KSTextTrack {
 }
 
 export interface KSOnLoadData {
+  brightness?: number;
+  volume?: number;
   duration: number;
   currentTime: number;
   naturalSize: { width: number; height: number; orientation: string };
