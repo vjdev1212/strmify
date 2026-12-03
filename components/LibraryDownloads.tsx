@@ -1,3 +1,4 @@
+import { torrentDownloads, type PendingTorrentDownload } from '@/clients/torrentDownloads';
 import React, { useCallback, useRef, useState } from 'react';
 import { AppState, FlatList, Pressable, View } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
@@ -13,7 +14,7 @@ import { getDownloadMetadata, removeDownloadMetadata, type DownloadMetadata } fr
 import { getPlaybackResume } from '@/utils/PlaybackResume';
 import { directDownloads, type DirectDownload } from '@/clients/directDownloads';
 
-type Download = RqbitTorrent & { stats?: RqbitStats; metadata?: DownloadMetadata; direct?: DirectDownload };
+type Download = RqbitTorrent & { stats?: RqbitStats; metadata?: DownloadMetadata; direct?: DirectDownload; pending?: PendingTorrentDownload };
 
 const POSTER_HEIGHT = 132;
 
@@ -26,6 +27,13 @@ function directRows(): Download[] {
       finished: record.state === 'completed', progress_bytes: record.bytes, total_bytes: record.total,
       live: record.state === 'downloading' ? { download_speed: { mbps: record.speed / 1024 ** 2 }, upload_speed: { mbps: 0 } } : null,
     },
+  }));
+}
+
+function pendingRows(): Download[] {
+  return torrentDownloads.list().map(record => ({
+    id: record.id, info_hash: `pending:${record.id}`, name: record.title, pending: record,
+    metadata: { ...record, infoHash: `pending:${record.id}`, fileIdx: record.fileIdx ?? 0 },
   }));
 }
 
@@ -58,7 +66,13 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
     let controller: AbortController | undefined;
     let pending = false;
     const unsubscribe = directDownloads.subscribe(() => {
-      if (!disposed) setItems(previous => [...directRows(), ...previous.filter(item => !item.direct)]);
+      if (!disposed) setItems(previous => [...directRows(), ...pendingRows(), ...previous.filter(item => !item.direct && !item.pending)]);
+    });
+    const unsubscribePending = torrentDownloads.subscribe(() => {
+      if (!disposed) {
+        setItems(previous => [...pendingRows(), ...previous.filter(item => !item.pending)]);
+        refreshRef.current();
+      }
     });
     const refresh = async () => {
       if (disposed || pending || mutation.current || AppState.currentState !== 'active') return;
@@ -68,8 +82,8 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       const signal = controller.signal;
       try {
         // Local files stay visible even if the torrent engine is unavailable.
-        const local = directRows();
-        if (!disposed) setItems(previous => [...local, ...previous.filter(item => !item.direct)]);
+        const local = [...directRows(), ...pendingRows()];
+        if (!disposed) setItems(previous => [...local, ...previous.filter(item => !item.direct && !item.pending)]);
         const torrents = await rqbitClient.listDownloads(signal);
         const metadata = getDownloadMetadata();
         const next: Download[] = [...local];
@@ -85,8 +99,8 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
           });
         }
         if (!disposed) {
-          setItems([...directRows(), ...next.filter(item => !item.direct)]);
-          setError(next.some(item => !item.stats) ? 'Some download progress is unavailable. Pull to retry.' : '');
+          setItems([...directRows(), ...pendingRows(), ...next.filter(item => !item.direct && !item.pending)]);
+          setError(next.some(item => !item.pending && !item.stats) ? 'Some download progress is unavailable. Pull to retry.' : '');
         }
       } catch {
         if (!disposed) setError('Unable to load torrent downloads. Direct-file downloads remain available. Pull to retry.');
@@ -111,10 +125,16 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       clearTimeout(timer);
       subscription.remove();
       unsubscribe();
+      unsubscribePending();
     };
   }, []));
 
   const action = async (item: Download, selected: string) => {
+    if (item.pending) {
+      if (selected === 'retry') torrentDownloads.retry(item.id);
+      if (selected === 'cancel') torrentDownloads.cancel(item.id);
+      return;
+    }
     const fromBeginning = selected === 'start-over';
     const playing = selected === 'play' || fromBeginning;
     if (playing && item.direct && item.direct.state !== 'completed') return;
@@ -209,7 +229,7 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       const stats = item.stats && fileProgress !== undefined && length !== undefined && length > 0 && item.stats.state !== 'initializing'
         ? { ...item.stats, progress_bytes: fileProgress, total_bytes: length, finished: fileProgress >= length } : item.stats;
       const title = item.metadata?.title || item.name || 'Torrent download';
-      const canPlay = !item.direct || item.direct.state === 'completed';
+      const canPlay = !item.pending && (!item.direct || item.direct.state === 'completed');
       const playbackDisabled = !canPlay || openingPlayback || deleting.current === item.id;
       const episode = item.metadata?.type === 'series' && item.metadata.episode
         ? `Season ${item.metadata.season ?? '1'} · Episode ${item.metadata.episode}` : undefined;
@@ -217,7 +237,7 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
         ? Math.max(0, Math.min(1, stats.progress_bytes / stats.total_bytes)) : undefined;
       const downloading = stats?.state === 'live' && !stats.finished;
       const progress = stats && stats.total_bytes > 0 ? ` • ${Math.min(100, stats.progress_bytes / stats.total_bytes * 100).toFixed(1)}%` : '';
-      const status = stats?.finished ? 'Downloaded' : stats?.state === 'paused' ? 'Paused' : stats?.state === 'error' ? 'Download failed' : stats?.state === 'initializing' ? 'Checking files' : stats ? 'Downloading' : 'Progress unavailable';
+      const status = item.pending ? ({ queued: 'Queued', resolving: 'Fetching torrent metadata?', configuring: 'Starting download?', error: 'Unable to prepare torrent. Retry or choose another stream.' }[item.pending.state]) : stats?.finished ? 'Downloaded' : stats?.state === 'paused' ? 'Paused' : stats?.state === 'error' ? 'Download failed' : stats?.state === 'initializing' ? 'Checking files' : stats ? 'Downloading' : 'Progress unavailable';
       return <View style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 16, gap: 16 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')}>
           <View style={{ width: 88, height: POSTER_HEIGHT, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.borderStrong }}>
@@ -247,7 +267,10 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
             Uploaded: {formatBytes(stats.uploaded_bytes)}
           </Text>}
         </Pressable>
-        <MenuView colorScheme={colorScheme} actions={[
+        <MenuView colorScheme={colorScheme} actions={item.pending ? [
+          ...(item.pending.state === 'error' ? [{ id: 'retry', title: 'Retry', image: 'arrow.clockwise' as const }] : []),
+          { id: 'cancel', title: 'Cancel download', image: 'xmark' as const, attributes: { destructive: true, disabled: item.pending.state === 'configuring' } },
+        ] : [
           ...(canPlay ? [
             { id: 'play', title: 'Play', image: 'play.fill' as const, attributes: { disabled: playbackDisabled } },
             { id: 'start-over', title: 'Start from Beginning', image: 'backward.end.fill' as const, attributes: { disabled: playbackDisabled } },

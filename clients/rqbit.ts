@@ -290,7 +290,7 @@ class RqbitClient {
     return this.request(`/torrents/${id}/stats/v1`, { signal });
   }
 
-  private async metadata(source: string): Promise<AddResponse> {
+  private async metadata(source: string, signal?: AbortSignal): Promise<AddResponse> {
     const hash = torrentInfoHash(source);
     if (hash) {
       const existing = (await this.listTorrents()).find(t => t.info_hash.toLowerCase() === hash);
@@ -300,7 +300,7 @@ class RqbitClient {
       }
     }
     return this.request('/torrents?is_url=true&list_only=true', {
-      method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: normalizeSource(source),
+      method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: normalizeSource(source), signal,
     }, 120000);
   }
 
@@ -317,12 +317,13 @@ class RqbitClient {
     return (result.details.files ?? []).map((file, id) => ({ ...file, id }));
   }
 
-  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void, temporary = false): Promise<{ id: number; fileIdx: number; fileLength: number; playbackFileName?: string; infoHash: string; url: string; release: () => Promise<void> }> {
+  prepareTorrent(source: string, fileIdx?: number, season?: number | null, episode?: number | null, onMetadata?: (infoHash: string) => void, temporary = false, beforeConfigure?: () => void, signal?: AbortSignal): Promise<{ id: number; fileIdx: number; fileLength: number; playbackFileName?: string; infoHash: string; url: string; release: () => Promise<void> }> {
     return this.serialize(async () => {
       await this.pauseIdleStreams();
       const normalized = normalizeSource(source);
       // Resolve metadata without downloading every episode of a season pack.
-      const meta = await this.metadata(normalized);
+      if (signal?.aborted) throw new Error('Download cancelled');
+      const meta = await this.metadata(normalized, signal);
       onMetadata?.(meta.details.info_hash);
       const files = (meta.details.files ?? []).map((file, id) => ({ ...file, id }));
       const selected = fileIdx !== undefined && fileIdx >= 0 ? fileIdx : pickTorrentFile(files, season, episode);
@@ -330,6 +331,7 @@ class RqbitClient {
         throw new Error('The selected file is not present in this torrent.');
       }
       const existing = (await this.listTorrents()).find(t => t.info_hash === meta.details.info_hash);
+      beforeConfigure?.();
       let id: number;
       if (existing) {
         id = existing.id;
