@@ -325,7 +325,6 @@ const SeriesDetails = () => {
             />
           )}
           {actionButtons}
-          {!isPortrait && <BottomSpacing space={80} />}
         </View>
       </View>
       <View>
