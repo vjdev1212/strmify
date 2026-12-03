@@ -1,3 +1,4 @@
+import { formatTrackLabel, type PlayerTrackMetadata } from './track-label';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTorrentPreparationStats } from '@/hooks/useTorrentPreparationStats';
 import { View, Text, Animated, ActivityIndicator, Image, Platform, PanResponder, Dimensions, AccessibilityInfo } from 'react-native';
@@ -5,6 +6,7 @@ import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { NativeButton } from '@vjdev1212/media-ui-kit';
 import NativeProgressSlider from './native-progress-slider';
 import TorrentPlaybackStats from './TorrentPlaybackStats';
+import PlayerLoadingLog from './PlayerLoadingLog';
 import { showAlert } from '@/utils/platform';
 import { parseSubtitleFile } from './subtitle';
 import { styles } from './styles';
@@ -356,7 +358,7 @@ export const buildSubtitleDelayActions = (currentDelay: number): MenuAction[] =>
 export const buildSubtitleActions = (
     subtitles: SubtitleSource[],
     selectedCustomIndex: number,
-    availableEmbeddedTracks: any[],
+    availableEmbeddedTracks: PlayerTrackMetadata[],
     subtitlePosition: SubtitlePosition,
     subtitleDelay: number,
     selectedEmbeddedIndex: number = -1
@@ -371,7 +373,7 @@ export const buildSubtitleActions = (
 
     const embeddedActions: MenuAction[] = availableEmbeddedTracks.map((track, i) => ({
         id: `subtitle-track-embedded-${i}`,
-        title: `${track.label || track.name || `Track ${i + 1}`} · ${track.language ? track.language.toUpperCase() : 'Embedded'}`,
+        title: formatTrackLabel(track, `Track ${i + 1}`),
         state: selectedEmbeddedIndex === i ? ('on' as const) : undefined,
     }));
 
@@ -411,7 +413,7 @@ export const buildSubtitleActionsLegacy = (
     subtitles: SubtitleSource[],
     selectedIndex: number,
     useCustomSubtitles: boolean,
-    availableSubtitleTracks: any[],
+    availableSubtitleTracks: PlayerTrackMetadata[],
     subtitlePosition: SubtitlePosition,
     subtitleDelay: number,
     selectedTextTrackId: number = -1
@@ -436,7 +438,7 @@ export const buildSubtitleActionsLegacy = (
         const offsetIndex = subtitles.length + i;
         return {
             id: `subtitle-track-${offsetIndex}`,
-            title: `${track.label || track.name || `Track ${i + 1}`}${track.language ? ` · ${track.language.toUpperCase()}` : ''}`,
+        title: formatTrackLabel(track, `Track ${i + 1}`),
             state: selectedTextTrackId === i ? ('on' as const) : undefined,
         };
     });
@@ -500,10 +502,10 @@ export const buildStreamActions = (streams: Stream[], currentIndex: number): Men
     });
 };
 
-export const buildAudioActions = (audioTracks: any[], selectedTrackId: number) => {
+export const buildAudioActions = (audioTracks: PlayerTrackMetadata[], selectedTrackId: number) => {
     return audioTracks.map((track) => ({
         id: `audio-${track.id}`,
-        title: track.label || track.name || `Track ${track.id}`,
+        title: formatTrackLabel(track, `Track ${(track.id ?? 0) + 1}`),
         state: selectedTrackId === track.id ? ('on' as const) : undefined,
     }));
 };
@@ -669,7 +671,7 @@ export const ProgressBar: React.FC<{
     return (
         <View pointerEvents="box-none" style={styles.bottomControls}>
             {torrentInfoHash && <TorrentPlaybackStats infoHash={torrentInfoHash} />}
-            <View pointerEvents="box-none" style={styles.progressContainerWithMargin}>
+            <View pointerEvents="box-none" style={[styles.progressContainerWithMargin, torrentInfoHash ? { paddingTop: 2 } : undefined]}>
                 {reduceTransparency ? (
                     <View pointerEvents="box-none" style={[styles.glassContainer, styles.solidGlassSurface]}>
                         {progressContent}
@@ -753,7 +755,6 @@ export const PlayerLoadingScreen: React.FC<{
     torrentInfoHash?: string;
     onBack: () => void;
 }> = ({ title, message, torrentInfoHash, onBack }) => {
-    const { colors } = useTheme();
     const torrentStats = useTorrentPreparationStats(torrentInfoHash);
 
     return (
@@ -773,11 +774,9 @@ export const PlayerLoadingScreen: React.FC<{
                 </View>
             </View>
             <View style={styles.playerLoadingContent}>
-                <ActivityIndicator size="large" color="#FFFFFF" />
-                <Text style={[styles.playerLoadingMessage, { color: '#FFFFFF' }]}>
-                    {torrentStats || message || 'Loading stream. Please wait...'}
-                </Text>
+                <ActivityIndicator size="large" color="#FFFFFF" accessibilityLabel="Loading video" />
             </View>
+            <PlayerLoadingLog key={`${title}:${torrentInfoHash ?? ''}`} message={message} torrentStats={torrentStats} />
         </View>
     );
 };

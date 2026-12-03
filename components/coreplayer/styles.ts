@@ -1,5 +1,5 @@
 import { Colors } from "@/constants/theme";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 export const styles = StyleSheet.create({
     // Container
@@ -104,18 +104,37 @@ export const styles = StyleSheet.create({
     },
 
     playerLoadingContent: {
-        flex: 1,
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
         justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 24,
         pointerEvents: 'none',
     },
 
-    playerLoadingMessage: {
-        marginTop: 20,
-        fontSize: 16,
-        fontWeight: '500',
-        textAlign: 'center',
+    playerLoadingLog: {
+        position: 'absolute',
+        right: '5%',
+        top: 80,
+        bottom: 24,
+        width: '34%',
+        maxWidth: 360,
+        justifyContent: 'flex-end',
+        gap: 6,
+        overflow: 'hidden',
+    },
+    playerLoadingLogLine: {
+        color: '#FFFFFF',
+        fontSize: 11,
+        lineHeight: 16,
+        fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace' }),
+        fontVariant: ['tabular-nums'],
+        textShadowColor: 'rgba(0, 0, 0, 0.8)',
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 3,
     },
 
     topRightControls: {
@@ -184,12 +203,13 @@ export const styles = StyleSheet.create({
         color: '#ffffff',
         borderRadius: 8,
         paddingHorizontal: 10,
-        paddingVertical: 6,
-        marginBottom: 4,
+        paddingTop: 6,
+        paddingBottom: 0,
         marginRight: 10,
         maxWidth: '100%',
         textAlign: 'right',
         fontSize: 12,
+        lineHeight: 22,
         fontVariant: ['tabular-nums'],
     },
     progressContainerWithMargin: {

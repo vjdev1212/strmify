@@ -1,3 +1,4 @@
+import { torrentDownloads } from '@/clients/torrentDownloads';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname } from 'expo-router';
@@ -24,6 +25,7 @@ export const unstable_settings = {
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+    useEffect(() => torrentDownloads.start(), []);
     const [loaded, error] = useFonts({
         SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
         ...FontAwesome.font,
@@ -140,6 +142,8 @@ function RootLayoutNav() {
                         name="stream/player"
                         options={{
                             headerShown: false,
+                            animation: 'none',
+                            gestureEnabled: false,
                             contentStyle: { backgroundColor: colors.background },
                         }}
                     />

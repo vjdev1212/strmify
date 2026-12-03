@@ -7,7 +7,6 @@ import { MenuView } from '@expo/ui/community/menu';
 import type { MenuComponentRef } from '@expo/ui/community/menu';
 import { WebMenu } from "@vjdev1212/media-ui-kit";
 import { styles } from "../coreplayer/styles";
-import PlaybackSourceIndicator from '@/components/coreplayer/PlaybackSourceIndicator';
 import {
     usePlayerState,
     useSubtitleState,
@@ -534,7 +533,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     const togglePlayPause = useCallback(() => {
         if (!playerState.isReady) return;
-        const nextPaused = !isPausedRef.current;
+        const nextPaused = playerState.isBuffering ? !isPausedRef.current : playerState.isPlaying;
         isPausedRef.current = nextPaused;
         setIsPaused(nextPaused);
         playerState.setIsPlaying(!nextPaused);
@@ -670,6 +669,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     const adaptTextTracks = useCallback((tracks: any[]): any[] => {
         if (!tracks || !Array.isArray(tracks)) return [];
         return tracks.map((track, index) => ({
+            ...track,
             id: track.index ?? index,
             label: track.title || track.language || `Track ${index + 1}`,
             language: track.language,
@@ -680,6 +680,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     const adaptAudioTracks = useCallback((tracks: any[]): any[] => {
         if (!tracks || !Array.isArray(tracks)) return [];
         return tracks.map((track, index) => ({
+            ...track,
             id: track.index ?? index,
             label: track.title || track.language || `Track ${index + 1}`,
             language: track.language,
@@ -724,6 +725,9 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     ), [playerState.isDragging, playerState.dragPosition, playerState.currentTime, playerState.duration]);
 
     const handleBack = useCallback(() => {
+        setIsPaused(true);
+        clearAllTimers();
+        controlsOpacity.stopAnimation();
         onBack({
             message: '',
             positionSeconds: lastKnownTimeRef.current,
@@ -731,7 +735,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             playbackSettings: playbackSettingsRef.current,
             player: "native"
         });
-    }, [playerState.duration, onBack]);
+    }, [playerState.duration, onBack, clearAllTimers, controlsOpacity]);
 
     const handleRetry = useCallback(() => {
         setVideoError(null);
@@ -815,7 +819,14 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         }
         return undefined;
     }, [useEmbeddedSubtitles, selectedTextTrack]);
-    const videoSource = useMemo(() => ({ uri: videoUrl }), [videoUrl]);
+    const videoSource = useMemo(() => ({
+        uri: videoUrl,
+        metadata: {
+            title,
+            subtitle: tvShow ? `Season ${tvShow.season} \u00b7 Episode ${tvShow.episode}` : 'Strmify',
+            imageUri: artwork || undefined,
+        },
+    }), [videoUrl, title, artwork, tvShow?.season, tvShow?.episode]);
     const videoSelectedAudioTrack: SelectedTrack | undefined = useMemo(() => (
         selectedAudioTrack >= 0 ? { type: 'index', value: selectedAudioTrack } as SelectedTrack : undefined
     ), [selectedAudioTrack]);
@@ -854,6 +865,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                     selectedAudioTrack={videoSelectedAudioTrack}
                     selectedTextTrack={videoSelectedTextTrack}
                     controls={false}
+                    showNotificationControls
                     enterPictureInPictureOnLeave={pictureInPictureEnabled}
                     onRestoreUserInterfaceForPictureInPictureStop={handleRestorePictureInPicture}
                     playInBackground={false}
@@ -897,7 +909,6 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         <View pointerEvents="none" style={styles.titleContainer}>
                           <View style={styles.titleRow}>
                             <Text style={[styles.titleText, { flexShrink: 1 }]} numberOfLines={1}>{title}</Text>
-                            <PlaybackSourceIndicator videoUrl={videoUrl} />
                           </View>
                           {torrentFileName && <Text style={styles.torrentFileName} numberOfLines={1}>{torrentFileName}</Text>}
                         </View>

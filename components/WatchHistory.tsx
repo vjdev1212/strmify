@@ -1,3 +1,4 @@
+import { torrentDownloads } from '@/clients/torrentDownloads';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -16,7 +17,7 @@ import LibraryPoster from '@/components/LibraryPoster';
 import type { PlaybackSettings } from '@/components/coreplayer/models';
 import { progressBlue, settingsIconColors } from '@/constants/theme';
 import { rqbitClient, torrentInfoHash } from '@/clients/rqbit';
-import { getDownloadMetadata, saveDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
+import { getDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
 import { showAlert } from '@/utils/platform';
 
 export interface WatchHistoryItem {
@@ -174,13 +175,13 @@ const WatchHistory: React.FC<WatchHistoryProps> = ({ onItemSelect, type, emptyMe
     try {
       const existing = getDownloadMetadata().some(record => record.infoHash.toLowerCase() === hash && (item.streamFileIdx === undefined || record.fileIdx === item.streamFileIdx));
       if (existing) return;
-      const prepared = await rqbitClient.prepareTorrent(hash, item.streamFileIdx,
-        item.season ? Number(item.season) : undefined, item.episode ? Number(item.episode) : undefined);
-      saveDownloadMetadata({ infoHash: prepared.infoHash, fileIdx: prepared.fileIdx, length: prepared.fileLength,
+      torrentDownloads.enqueue({ source: hash, fileIdx: item.streamFileIdx,
         title: item.title, poster: item.artwork, type: item.type, imdbid: item.imdbid,
         tmdbid: item.tmdbid, season: item.season, episode: item.episode });
-      setDownloads(getDownloadMetadata());
-      showAlert('Download started', 'You can track this torrent in Library → Downloads. Keep Strmify in the foreground to download.');
+      showAlert('Download', 'Torrent added to downloads.', [
+        { text: 'OK' },
+        { text: 'Goto Downloads', onPress: () => router.navigate({ pathname: '/(tabs)/library', params: { section: 'downloads' } }) },
+      ]);
     } catch {
       showAlert('Unable to start download', 'Please try again. If the torrent is no longer available, select another stream.');
     } finally {

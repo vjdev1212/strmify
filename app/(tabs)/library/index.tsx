@@ -7,7 +7,7 @@ import {
   RefreshControl,
   Platform,
 } from 'react-native';
-import { router, Stack, useFocusEffect } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { MenuView, type MenuAction } from '@expo/ui/community/menu';
 import { Ionicons } from '@expo/vector-icons';
 import { View, Text, WebMenu } from '@vjdev1212/media-ui-kit';
@@ -30,11 +30,19 @@ const librarySections: LibrarySection[] = ['continue', 'downloads', 'watchlists'
 
 const LibraryScreen: React.FC = () => {
   const { colors, colorScheme } = useTheme();
+  const { section } = useLocalSearchParams<{ section?: string }>();
   const [allUnwatched, setAllUnwatched] = useState<LibraryItem[]>([]);
   const [allWatched, setAllWatched] = useState<LibraryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeSection, setActiveSection] = useState<LibrarySection>('continue');
+  useFocusEffect(useCallback(() => {
+    if (section === 'downloads') {
+      setActiveSection('downloads');
+      router.setParams({ section: undefined });
+    }
+  }, [section]));
+
   const [historyRevision, setHistoryRevision] = useState(0);
   const [clearingCache, setClearingCache] = useState(false);
   const clearingCacheRef = useRef(false);

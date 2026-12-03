@@ -33,13 +33,13 @@ const settingsSections: {
     items: [
       { title: 'Appearance', route: '/settings/appearance', icon: 'contrast-outline', color: settingsIconColors.appearance },
       { title: 'Catalogues', route: '/settings/home', icon: 'home-outline', color: settingsIconColors.success },
-      { title: 'Add-ons', route: '/settings/addons', icon: 'extension-puzzle-outline', color: settingsIconColors.addOns },
       { title: 'Media Player', route: '/settings/mediaplayer', icon: 'play-circle-outline', color: settingsIconColors.mediaPlayer },
     ],
   },
   {
     title: 'Integrations',
     items: [
+      { title: 'Add-ons', route: '/settings/addons', icon: 'extension-puzzle-outline', color: settingsIconColors.addOns },
       { title: 'OpenSubtitles', route: '/settings/opensubtitles', icon: 'chatbox-ellipses-outline', color: settingsIconColors.subtitles },
     ],
   },

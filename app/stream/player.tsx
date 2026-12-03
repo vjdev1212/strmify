@@ -8,7 +8,7 @@ import {
 import { showAlert } from "@/utils/platform";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform, Linking, View, Text, StyleSheet, StatusBar, Pressable } from "react-native";
+import { AppState, Platform, Linking, View, Text, StyleSheet, StatusBar, Pressable, BackHandler } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -244,15 +244,44 @@ const MediaPlayerScreen: React.FC = () => {
   const [torrentFileName, setTorrentFileName] = useState<string>();
   const [currentTorrentInfoHash, setCurrentTorrentInfoHash] = useState<string>();
   const streamRequest = useRef(0);
+  const exiting = useRef(false);
+  const [isExiting, setIsExiting] = useState(false);
+  const externalReturnTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const releaseTorrent = useRef<(() => Promise<void>) | null>(null);
-  const clearPlaybackTorrent = () => {
+  const clearPlaybackTorrent = useCallback(() => {
     const release = releaseTorrent.current;
     releaseTorrent.current = null;
     if (release) void release().catch(() => {
       showAlert('Torrent cache', 'Unable to pause the cached stream. It will be retried when you next prepare a torrent.');
     });
-  };
+  }, []);
 
+  const requestExit = useCallback(() => {
+    if (exiting.current) return;
+    exiting.current = true;
+    streamRequest.current += 1;
+    clearTimeout(externalReturnTimer.current);
+    setIsExiting(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isExiting) return;
+    // Commit the player unmount before removing its landscape native screen.
+    clearPlaybackTorrent();
+    const frame = requestAnimationFrame(() => {
+      if (router.canGoBack()) router.back();
+      else router.replace('/(tabs)');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isExiting, router, clearPlaybackTorrent]);
+
+  useFocusEffect(useCallback(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      requestExit();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [requestExit]));
 
   const [currentPlayerType, setCurrentPlayerType] = useState<"native" | "ksplayer">(
     Platform.OS === "ios" ? "ksplayer" : "native"
@@ -308,7 +337,7 @@ const MediaPlayerScreen: React.FC = () => {
 
     const timer = setTimeout(() => {
       if (returnCountdown === 1) {
-        router.back();
+        requestExit();
         return;
       }
 
@@ -316,14 +345,14 @@ const MediaPlayerScreen: React.FC = () => {
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [returnCountdown, router, streamError]);
+  }, [returnCountdown, requestExit, streamError]);
 
   useEffect(() => {
     let cancelled = false;
 
     const init = async () => {
       if (Platform.OS !== 'web') {
-        navigation.setOptions({ gestureEnabled: Platform.OS !== 'ios' });
+        navigation.setOptions({ gestureEnabled: false });
       }
 
       if (cancelled) return;
@@ -392,9 +421,10 @@ const MediaPlayerScreen: React.FC = () => {
 
     return () => {
       cancelled = true;
+      exiting.current = true;
       streamRequest.current += 1;
+      clearTimeout(externalReturnTimer.current);
       clearPlaybackTorrent();
-      navigation.setOptions({ gestureEnabled: true });
     };
   }, []);
 
@@ -543,8 +573,9 @@ const MediaPlayerScreen: React.FC = () => {
 
       setStatusText('Opening in external player...');
       await Linking.openURL(playerUrl);
+      if (exiting.current) return;
 
-      setTimeout(() => { router.back(); }, 1000);
+      externalReturnTimer.current = setTimeout(requestExit, 1000);
     } catch (error) {
       console.error('Error opening external player:', error);
       setStatusText('Error: Failed to open external player');
@@ -795,8 +826,9 @@ const MediaPlayerScreen: React.FC = () => {
   };
 
   const handleBack = async (event: BackEvent): Promise<void> => {
+    if (exiting.current) return;
     saveToWatchHistory(event);
-    router.back();
+    requestExit();
   };
 
   const handleUpdateProgress = async (event: PlaybackPositionEvent): Promise<void> => {
@@ -811,6 +843,8 @@ const MediaPlayerScreen: React.FC = () => {
   }
 
   const Player = getPlayer();
+
+  if (isExiting) return <View style={{ flex: 1, backgroundColor: '#000000' }} />;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -827,7 +861,7 @@ const MediaPlayerScreen: React.FC = () => {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Return to stream list"
-            onPress={() => router.back()}
+            onPress={requestExit}
             style={[styles.backButton, { backgroundColor: colors.primary }]}
           >
             <Text style={[styles.backButtonText, { color: colors.onPrimary }]}>Back to streams</Text>

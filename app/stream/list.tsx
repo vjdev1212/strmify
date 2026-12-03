@@ -15,8 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { extractQuality, extractSize, getStreamType } from '@/utils/StreamItem';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import { useTheme } from '@/context/ThemeContext';
-import { rqbitClient, torrentSource } from '@/clients/rqbit';
-import { saveDownloadMetadata } from '@/utils/DownloadMetadata';
+import { torrentSource } from '@/clients/rqbit';
+import { torrentDownloads } from '@/clients/torrentDownloads';
 import { getPlaybackResume } from '@/utils/PlaybackResume';
 import { directDownloads, isDirectDownloadUrl } from '@/clients/directDownloads';
 import { radius, settingsIconColors, spacing, systemSelectionBlue, systemSeparatorGray, typography } from '@/constants/theme';
@@ -231,28 +231,18 @@ const StreamListScreen = () => {
                 if (mounted.current) showAlert('Download added', 'Find it in Library → Downloads. Keep Strmify open while downloading.');
                 return;
             }
-            // The default mode promotes any playback cache to a saved download.
-            const prepared = await rqbitClient.prepareTorrent(
-                source, stream.fileIdx,
-                season && Number.isInteger(Number(season)) ? Number(season) : null,
-                episode && Number.isInteger(Number(episode)) ? Number(episode) : null,
-            );
-            saveDownloadMetadata({
-                infoHash: prepared.infoHash, fileIdx: prepared.fileIdx,
-                length: prepared.fileLength,
-                title: name || title || stream.name, poster,
-                type: type === 'series' ? 'series' : 'movie', imdbid, tmdbid,
-                season: type === 'series' ? season : undefined,
-                episode: type === 'series' ? episode : undefined,
-            });
-            if (mounted.current) showAlert('Download started', 'Find it in Library → Downloads. Keep Strmify open while downloading; background downloading is not supported.');
+            torrentDownloads.enqueue({ ...media, source, fileIdx: stream.fileIdx });
+            if (mounted.current) showAlert('Download', 'Torrent added to downloads.', [
+                { text: 'OK' },
+                { text: 'Goto Downloads', onPress: () => router.navigate({ pathname: '/(tabs)/library', params: { section: 'downloads' } }) },
+            ]);
         } catch (error) {
             if (mounted.current) showAlert('Download failed', error instanceof Error ? error.message : 'Unable to start this download. Please retry.');
         } finally {
             downloadPending.current = false;
             if (mounted.current) setDownloadBusy(false);
         }
-    }, [season, episode, name, title, poster, type, imdbid, tmdbid]);
+    }, [season, episode, name, title, poster, type, imdbid, tmdbid, router]);
 
     const fetchAddons = useCallback(async (): Promise<void> => {
         try {

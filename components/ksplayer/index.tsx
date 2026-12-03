@@ -6,7 +6,6 @@ import { MenuView } from '@expo/ui/community/menu';
 import type { MenuComponentRef } from '@expo/ui/community/menu';
 import { WebMenu } from "@vjdev1212/media-ui-kit";
 import { styles } from "../coreplayer/styles";
-import PlaybackSourceIndicator from '@/components/coreplayer/PlaybackSourceIndicator';
 import {
     usePlayerState,
     useSubtitleState,
@@ -41,6 +40,8 @@ import { SkipBanner } from "../introdb/skipBanner";
 import { useIntroDB } from "../introdb/useIntroDb";
 import { isPictureInPictureSupported } from "@/utils/MediaPlayer";
 import type { PlaybackSettings } from "../coreplayer/models";
+import PlayerAdjustmentGestures from '@/components/coreplayer/player-adjustment-gestures';
+import type { KSPlayerRef } from '@/components/ksplayer/KSPlayerView';
 
 const { KSPlayerView: VideoComponent } = require('@/components/ksplayer/KSPlayerView');
 
@@ -83,7 +84,14 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     onStreamChange,
     tvShow
 }) => {
-    const videoRef = useRef<any>(null);
+    const videoRef = useRef<KSPlayerRef>(null);
+    const [deviceLevels, setDeviceLevels] = useState({ brightness: 0.5, volume: 0.5 });
+    const handleBrightnessChange = useCallback((value: number) => {
+        videoRef.current?.setBrightness(value);
+    }, []);
+    const handleVolumeChange = useCallback((value: number) => {
+        videoRef.current?.setVolume(value);
+    }, []);
     const shouldAutoHideControls = useRef(true);
     const isSeeking = useRef(false);
     const isHideControlsScheduled = useRef(false);
@@ -327,6 +335,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     // ─── Video event handlers ─────────────────────────────────────────────────
 
     const handleLoad = useCallback((data: any) => {
+        setDeviceLevels(previous => ({
+            brightness: typeof data.brightness === 'number' && Number.isFinite(data.brightness) ? data.brightness : previous.brightness,
+            volume: typeof data.volume === 'number' && Number.isFinite(data.volume) ? data.volume : previous.volume,
+        }));
         playerState.setIsReady(true);
         playerState.setDuration(data.duration);
         playerState.setIsBuffering(false);
@@ -413,6 +425,12 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             playerState.setCurrentTime(data.currentTime);
         }
     }, [bufferOpacity, playerState]);
+
+    const handlePlaybackStateChanged = useCallback((data: { isPlaying: boolean; isPaused: boolean }) => {
+        isPausedRef.current = data.isPaused;
+        setIsPaused(data.isPaused);
+        playerState.setIsPlaying(data.isPlaying);
+    }, [playerState.setIsPlaying]);
 
     const handleBuffer = useCallback((data: any) => {
         if (!data.isBuffering || (!isSeeking.current && !playerState.isDragging)) {
@@ -634,6 +652,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     const adaptTracks = useCallback((tracks: any[]): any[] => {
         if (!tracks || !Array.isArray(tracks)) return [];
         return tracks.map((track, index) => ({
+            ...track,
             id: track.index ?? index,
             label: track.title || track.language || `Track ${index + 1}`,
             language: track.language,
@@ -743,6 +762,9 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     const handleNativeAction = useCallback(({ nativeEvent }: any) => handleMenuAction(nativeEvent.event), [handleMenuAction]);
 
     const handleBack = useCallback(() => {
+        setIsPaused(true);
+        clearAllTimers();
+        controlsOpacity.stopAnimation();
         onBack({
             message: '',
             positionSeconds: lastKnownTimeRef.current,
@@ -750,7 +772,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             playbackSettings: playbackSettingsRef.current,
             player: "ksplayer"
         });
-    }, [playerState.duration, onBack]);
+    }, [playerState.duration, onBack, clearAllTimers, controlsOpacity]);
 
     const handleRetry = useCallback(() => {
         setVideoError(null);
@@ -779,6 +801,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 <VideoComponent
                     ref={videoRef}
                     url={videoUrl}
+                    mediaTitle={title}
+                    mediaSubtitle={tvShow ? `Season ${tvShow.season} \u00b7 Episode ${tvShow.episode}` : 'Strmify'}
+                    artworkUrl={artwork}
+                    onPlaybackStateChanged={handlePlaybackStateChanged}
                     headers={videoHeaders}
                     paused={isPaused}
                     muted={settings.isMuted}
@@ -805,10 +831,12 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             />
 
             {!isLoadingStream && playerState.isReady ? (
-                <TouchableOpacity
-                    style={styles.touchArea}
-                    activeOpacity={1}
-                    onPress={handleOverlayPress}
+                <PlayerAdjustmentGestures
+                    brightness={deviceLevels.brightness}
+                    volume={deviceLevels.volume}
+                    onBrightnessChange={handleBrightnessChange}
+                    onVolumeChange={handleVolumeChange}
+                    onTap={handleOverlayPress}
                 />
             ) : null}
 
@@ -838,7 +866,6 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         <View pointerEvents="none" style={styles.titleContainer}>
                           <View style={styles.titleRow}>
                             <Text style={[styles.titleText, { flexShrink: 1 }]} numberOfLines={1}>{title}</Text>
-                            <PlaybackSourceIndicator videoUrl={videoUrl} />
                           </View>
                           {torrentFileName && <Text style={styles.torrentFileName} numberOfLines={1}>{torrentFileName}</Text>}
                         </View>
