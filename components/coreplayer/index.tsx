@@ -5,6 +5,7 @@ import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { NativeButton } from '@vjdev1212/media-ui-kit';
 import NativeProgressSlider from './native-progress-slider';
 import TorrentPlaybackStats from './TorrentPlaybackStats';
+import PlayerLoadingLog from './PlayerLoadingLog';
 import { showAlert } from '@/utils/platform';
 import { parseSubtitleFile } from './subtitle';
 import { styles } from './styles';
@@ -753,7 +754,6 @@ export const PlayerLoadingScreen: React.FC<{
     torrentInfoHash?: string;
     onBack: () => void;
 }> = ({ title, message, torrentInfoHash, onBack }) => {
-    const { colors } = useTheme();
     const torrentStats = useTorrentPreparationStats(torrentInfoHash);
 
     return (
@@ -773,11 +773,9 @@ export const PlayerLoadingScreen: React.FC<{
                 </View>
             </View>
             <View style={styles.playerLoadingContent}>
-                <ActivityIndicator size="large" color="#FFFFFF" />
-                <Text style={[styles.playerLoadingMessage, { color: '#FFFFFF' }]}>
-                    {torrentStats || message || 'Loading stream. Please wait...'}
-                </Text>
+                <ActivityIndicator size="large" color="#FFFFFF" accessibilityLabel="Loading video" />
             </View>
+            <PlayerLoadingLog key={`${title}:${torrentInfoHash ?? ''}`} message={message} torrentStats={torrentStats} />
         </View>
     );
 };
