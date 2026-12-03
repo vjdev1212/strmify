@@ -142,6 +142,8 @@ function RootLayoutNav() {
                         name="stream/player"
                         options={{
                             headerShown: false,
+                            animation: 'none',
+                            gestureEnabled: false,
                             contentStyle: { backgroundColor: colors.background },
                         }}
                     />

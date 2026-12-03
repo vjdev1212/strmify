@@ -9,13 +9,16 @@ class KSPlayerRNView: UIView {
 
     @objc var url: String = "" {
         didSet {
-            guard !url.isEmpty else { return }
+            guard !url.isEmpty, url != oldValue else { return }
             loadVideo()
         }
     }
 
     @objc var headers: NSDictionary = [:] {
-        didSet { loadVideo() }
+        didSet {
+            guard !headers.isEqual(oldValue) else { return }
+            loadVideo()
+        }
     }
 
     @objc var paused: Bool = false {
@@ -53,6 +56,7 @@ class KSPlayerRNView: UIView {
     private var hasSetup = false
     private var lastReportedTime: Double = -1
     private var lastSubtitleText: String = ""
+    private var volumeView: MPVolumeView?
 
     private lazy var playerView: IOSVideoPlayerView = {
         let view = IOSVideoPlayerView()
@@ -74,6 +78,7 @@ class KSPlayerRNView: UIView {
 
     private lazy var volumeSlider: UISlider? = {
         let v = MPVolumeView(frame: .zero)
+        volumeView = v
         if let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
            let window = scene.windows.first {
@@ -93,6 +98,32 @@ class KSPlayerRNView: UIView {
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         setupPlayer()
+    }
+
+    override func willMove(toSuperview newSuperview: UIView?) {
+        if newSuperview == nil, superview != nil {
+            // Stop native decoding and detach callbacks before React removes the view.
+            onLoad = nil
+            onProgress = nil
+            onEnd = nil
+            onError = nil
+            onBuffer = nil
+            onReadyForDisplay = nil
+            onAudioTracks = nil
+            onTextTracks = nil
+            onSubtitleText = nil
+            playerView.playTimeDidChange = nil
+            playerView.delegate = nil
+            playerView.playerLayer?.delegate = nil
+            playerView.playerLayer?.isPipActive = false
+            playerView.pause()
+            playerView.playerLayer?.stop()
+            playerView.playerLayer?.player.view?.removeFromSuperview()
+            playerView.playerLayer = nil
+            volumeView?.removeFromSuperview()
+            volumeView = nil
+        }
+        super.willMove(toSuperview: newSuperview)
     }
 
     // MARK: - Setup

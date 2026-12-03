@@ -723,6 +723,9 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     ), [playerState.isDragging, playerState.dragPosition, playerState.currentTime, playerState.duration]);
 
     const handleBack = useCallback(() => {
+        setIsPaused(true);
+        clearAllTimers();
+        controlsOpacity.stopAnimation();
         onBack({
             message: '',
             positionSeconds: lastKnownTimeRef.current,
@@ -730,7 +733,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             playbackSettings: playbackSettingsRef.current,
             player: "native"
         });
-    }, [playerState.duration, onBack]);
+    }, [playerState.duration, onBack, clearAllTimers, controlsOpacity]);
 
     const handleRetry = useCallback(() => {
         setVideoError(null);

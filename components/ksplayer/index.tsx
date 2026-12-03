@@ -742,6 +742,9 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     const handleNativeAction = useCallback(({ nativeEvent }: any) => handleMenuAction(nativeEvent.event), [handleMenuAction]);
 
     const handleBack = useCallback(() => {
+        setIsPaused(true);
+        clearAllTimers();
+        controlsOpacity.stopAnimation();
         onBack({
             message: '',
             positionSeconds: lastKnownTimeRef.current,
@@ -749,7 +752,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
             playbackSettings: playbackSettingsRef.current,
             player: "ksplayer"
         });
-    }, [playerState.duration, onBack]);
+    }, [playerState.duration, onBack, clearAllTimers, controlsOpacity]);
 
     const handleRetry = useCallback(() => {
         setVideoError(null);
