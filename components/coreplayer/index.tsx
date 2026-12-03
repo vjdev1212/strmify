@@ -669,7 +669,7 @@ export const ProgressBar: React.FC<{
     return (
         <View pointerEvents="box-none" style={styles.bottomControls}>
             {torrentInfoHash && <TorrentPlaybackStats infoHash={torrentInfoHash} />}
-            <View pointerEvents="box-none" style={styles.progressContainerWithMargin}>
+            <View pointerEvents="box-none" style={[styles.progressContainerWithMargin, torrentInfoHash ? { paddingTop: 2 } : undefined]}>
                 {reduceTransparency ? (
                     <View pointerEvents="box-none" style={[styles.glassContainer, styles.solidGlassSurface]}>
                         {progressContent}

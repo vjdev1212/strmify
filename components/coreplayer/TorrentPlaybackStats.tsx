@@ -11,7 +11,7 @@ function bytes(value: number): string {
 }
 
 export default function TorrentPlaybackStats({ infoHash }: { infoHash: string }) {
-    const [snapshot, setSnapshot] = useState<{ hash: string; text: string; speeds?: string; cached?: string; uploaded?: string }>();
+    const [snapshot, setSnapshot] = useState<{ hash: string; text: string; speeds?: string; cached?: string }>();
 
     useEffect(() => {
         let disposed = false;
@@ -36,8 +36,8 @@ export default function TorrentPlaybackStats({ infoHash }: { infoHash: string })
                     const up = bytes((stats.live?.upload_speed.mbps ?? 0) * 1024 ** 2);
                     if (!disposed && !signal.aborted) setSnapshot({ hash: infoHash,
                         speeds: `↓ ${down}/s · ↑ ${up}/s`,
-                        cached: bytes(cached), uploaded: bytes(stats.uploaded_bytes ?? 0),
-                        text: `↓ ${down}/s · ↑ ${up}/s\nCached ${bytes(cached)} · Uploaded ${bytes(stats.uploaded_bytes ?? 0)}` });
+                        cached: bytes(cached),
+                        text: `↓ ${down}/s · ↑ ${up}/s\nCached ${bytes(cached)}` });
                 }
             } catch {
                 id = undefined;
@@ -66,7 +66,6 @@ export default function TorrentPlaybackStats({ infoHash }: { infoHash: string })
         {current?.speeds ? <>
             {current.speeds}{'\n'}
             <Ionicons name="server-outline" size={12} color="#ffffff" /> {current.cached}
-            {' · '}<Ionicons name="cloud-upload-outline" size={12} color="#ffffff" /> {current.uploaded}
         </> : current?.text ?? 'Loading torrent stats…'}
     </Text>;
 }

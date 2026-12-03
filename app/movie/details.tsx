@@ -6,11 +6,10 @@ import { ActivityIndicator, PosterOverlayColors, StatusBar, Text, ThemeOverrideP
 import {
   BottomSpacing,
   MediaCastAndCrews,
-  MediaContentDescription,
+  PosterCaption,
   MediaContentDetailsList,
   MediaContentHeader,
   MediaContentPoster,
-  MediaLogo,
   PlayButton,
   PosterList,
   WatchTrailerButton,
@@ -23,7 +22,6 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/context/ThemeContext';
 import { spacing, typography } from '@/constants/theme';
 import { isHapticsSupported, showAlert } from '@/utils/platform';
-import { LinearGradient } from 'expo-linear-gradient';
 
 const EXPO_PUBLIC_TMDB_API_KEY = process.env.EXPO_PUBLIC_TMDB_API_KEY;
 
@@ -259,21 +257,13 @@ const MovieDetails = () => {
           padding: isPortrait ? null : '2%',
           alignItems: isPortrait ? 'center' : 'flex-end',
         }]}>
-          <MediaContentPoster background={data.background} isPortrait={isPortrait} scrollY={scrollY} />
-          <LinearGradient
-            pointerEvents="none"
-            colors={['transparent', 'rgba(0, 0, 0, 0.12)', 'rgba(0, 0, 0, 0.76)']}
-            locations={[0, 0.58, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={styles.posterGradient}
-          />
-          <ThemeOverrideProvider colorScheme="dark" colors={PosterOverlayColors}>
-            <View pointerEvents="box-none" style={styles.posterContentOverlay}>
-              <MediaLogo logo={data.logo} title={data.name} />
-              <MediaContentDescription description={data.description} placement="poster" collapsedLines={2} />
-            </View>
-          </ThemeOverrideProvider>
+          <MediaContentPoster background={data.background} isPortrait={isPortrait} scrollY={scrollY}>
+            <ThemeOverrideProvider colorScheme="dark" colors={PosterOverlayColors}>
+              <View pointerEvents="box-none" style={[styles.posterContentOverlay, { paddingHorizontal: isPortrait ? 20 : 40, paddingBottom: isPortrait ? 20 : 40 }]}>
+                <PosterCaption logo={data.logo} title={data.name} overview={data.description} />
+              </View>
+            </ThemeOverrideProvider>
+          </MediaContentPoster>
         </View>
 
         <View style={[styles.detailsContainer, {
@@ -336,14 +326,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     position: 'relative',
   },
-  posterGradient: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    zIndex: 1,
-  },
+
   posterContentOverlay: {
     position: 'absolute',
     top: 0,
