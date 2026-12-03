@@ -128,6 +128,7 @@ export default function HomeScreen() {
 
   const renderCatalogList = useCallback(({ item }: { item: (typeof activeLists)[number] }) => (
     <PosterList
+      showMetadata={false}
       apiUrl={item.apiUrl}
       title={item.title}
       type={item.mediaType}
@@ -249,6 +250,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
   },
