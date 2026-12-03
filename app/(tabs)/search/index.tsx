@@ -164,7 +164,7 @@ const SearchScreen = () => {
       />
       {Platform.OS === 'ios' && (
         <Stack.SearchBar
-          placeholder="Search movies or series"
+          placeholder="Search movies or TV shows"
           autoCapitalize="none"
           hideWhenScrolling={false}
           placement="stacked"
@@ -178,13 +178,13 @@ const SearchScreen = () => {
           <View style={[styles.searchField, { backgroundColor: colors.primaryCard, borderColor: colors.border }]}>
             <Ionicons name="search-outline" size={22} color={colors.text} />
             <NativeTextInput
-              accessibilityLabel="Search movies or series"
+              accessibilityLabel="Search movies or TV Shows"
               autoCapitalize="none"
               autoCorrect={false}
               clearButtonMode="never"
               keyboardAppearance={colorScheme}
               onChangeText={changeQuery}
-              placeholder="Search movies or series"
+              placeholder="Search movies or TV shows"
               placeholderTextColor={colors.textDim}
               returnKeyType="search"
               style={[styles.searchInput, { color: colors.text }]}
