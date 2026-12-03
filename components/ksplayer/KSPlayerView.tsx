@@ -16,6 +16,11 @@ export interface KSAudioTrack {
   title: string;
   language: string;
   selected: boolean;
+  languageCode?: string;
+  codec?: string;
+  bitrate?: number;
+  channels?: number;
+  sampleRate?: number;
 }
 
 export interface KSTextTrack {
@@ -23,6 +28,11 @@ export interface KSTextTrack {
   title: string;
   language: string;
   selected: boolean;
+  languageCode?: string;
+  codec?: string;
+  bitrate?: number;
+  channels?: number;
+  sampleRate?: number;
 }
 
 export interface KSOnLoadData {

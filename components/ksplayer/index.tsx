@@ -633,6 +633,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     const adaptTracks = useCallback((tracks: any[]): any[] => {
         if (!tracks || !Array.isArray(tracks)) return [];
         return tracks.map((track, index) => ({
+            ...track,
             id: track.index ?? index,
             label: track.title || track.language || `Track ${index + 1}`,
             language: track.language,

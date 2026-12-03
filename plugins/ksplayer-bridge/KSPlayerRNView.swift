@@ -224,6 +224,27 @@ class KSPlayerRNView: UIView {
 
     // MARK: - Track reporting
 
+    private func trackMetadata(_ track: any MediaPlayerTrack, index: Int) -> [String: Any] {
+        var metadata: [String: Any] = [
+            "index": index, "title": track.name,
+            "language": track.language ?? "",
+            "languageCode": track.languageCode ?? "",
+            "selected": track.isEnabled,
+        ]
+        let code = track.codecType
+        let codecBytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
+        if codecBytes.allSatisfy({ $0 >= 32 && $0 <= 126 }),
+           let codec = String(bytes: codecBytes, encoding: .ascii) {
+            metadata["codec"] = codec.trimmingCharacters(in: .whitespaces)
+        }
+        if track.bitRate > 0 { metadata["bitrate"] = track.bitRate }
+        if let audio = track.audioStreamBasicDescription {
+            if audio.mChannelsPerFrame > 0 { metadata["channels"] = audio.mChannelsPerFrame }
+            if audio.mSampleRate > 0 { metadata["sampleRate"] = audio.mSampleRate }
+        }
+        return metadata
+    }
+
     // KSPlayer adds embedded subtitles asynchronously (1 s after readyToPlay).
     // We mirror that delay so srtControl.subtitleInfos is already populated
     // when we report tracks to JS.
@@ -234,7 +255,7 @@ class KSPlayerRNView: UIView {
         let audioTracks = player.tracks(mediaType: .audio)
 
         let audioPayload: [[String: Any]] = audioTracks.enumerated().map { idx, track in
-            ["index": idx, "title": track.name, "language": track.language ?? "", "selected": track.isEnabled]
+            trackMetadata(track, index: idx)
         }
 
         // Fire onLoad immediately with audio tracks; text tracks follow after
@@ -255,10 +276,18 @@ class KSPlayerRNView: UIView {
         // then read the embedded subtitle infos from srtControl.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
             guard let self = self else { return }
+            let subtitleTracks = self.playerView.playerLayer?.player.tracks(mediaType: .subtitle) ?? []
             let textPayload: [[String: Any]] = self.playerView.srtControl.subtitleInfos
                 .enumerated()
                 .map { idx, info in
-                    ["index": idx, "title": info.name, "language": "", "selected": false]
+                    // Subtitle menu indices belong to subtitleInfos, not the decoder track array.
+                    let matches = subtitleTracks.filter { $0.name == info.name }
+                    var metadata: [String: Any] = matches.count == 1
+                        ? self.trackMetadata(matches[0], index: idx)
+                        : ["index": idx, "language": ""]
+                    metadata["title"] = info.name
+                    metadata["selected"] = self.playerView.srtControl.selectedSubtitleInfo?.subtitleID == info.subtitleID
+                    return metadata
                 }
             if !textPayload.isEmpty {
                 self.onTextTracks?(["textTracks": textPayload])
