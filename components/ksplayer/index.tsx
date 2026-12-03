@@ -413,6 +413,12 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         }
     }, [bufferOpacity, playerState]);
 
+    const handlePlaybackStateChanged = useCallback((data: { isPlaying: boolean; isPaused: boolean }) => {
+        isPausedRef.current = data.isPaused;
+        setIsPaused(data.isPaused);
+        playerState.setIsPlaying(data.isPlaying);
+    }, [playerState.setIsPlaying]);
+
     const handleBuffer = useCallback((data: any) => {
         if (!data.isBuffering || (!isSeeking.current && !playerState.isDragging)) {
             playerState.setIsBuffering(data.isBuffering);
@@ -782,6 +788,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 <VideoComponent
                     ref={videoRef}
                     url={videoUrl}
+                    mediaTitle={title}
+                    mediaSubtitle={tvShow ? `Season ${tvShow.season} \u00b7 Episode ${tvShow.episode}` : 'Strmify'}
+                    artworkUrl={artwork}
+                    onPlaybackStateChanged={handlePlaybackStateChanged}
                     headers={videoHeaders}
                     paused={isPaused}
                     muted={settings.isMuted}

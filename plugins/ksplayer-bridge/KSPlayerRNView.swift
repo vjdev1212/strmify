@@ -7,6 +7,12 @@ import KSPlayer
 @objc(KSPlayerRNView)
 class KSPlayerRNView: UIView {
 
+    @objc var mediaTitle: String = "" { didSet { updateNowPlaying() } }
+    @objc var mediaSubtitle: String = "" { didSet { updateNowPlaying() } }
+    @objc var artworkUrl: String = "" {
+        didSet { if artworkUrl != oldValue { loadNowPlayingArtwork() } }
+    }
+
     @objc var url: String = "" {
         didSet {
             guard !url.isEmpty, url != oldValue else { return }
@@ -24,6 +30,7 @@ class KSPlayerRNView: UIView {
     @objc var paused: Bool = false {
         didSet {
             if paused { playerView.pause() } else { playerView.play() }
+            updateNowPlaying()
         }
     }
 
@@ -32,7 +39,10 @@ class KSPlayerRNView: UIView {
     }
 
     @objc var rate: Float = 1.0 {
-        didSet { playerView.playerLayer?.player.playbackRate = rate }
+        didSet {
+            playerView.playerLayer?.player.playbackRate = rate
+            updateNowPlaying()
+        }
     }
 
     @objc var resizeMode: String = "cover" {
@@ -52,11 +62,16 @@ class KSPlayerRNView: UIView {
     @objc var onAudioTracks: RCTDirectEventBlock?
     @objc var onTextTracks: RCTDirectEventBlock?
     @objc var onSubtitleText: RCTDirectEventBlock?
+    @objc var onPlaybackStateChanged: RCTDirectEventBlock?
 
     private var hasSetup = false
     private var lastReportedTime: Double = -1
     private var lastSubtitleText: String = ""
     private var volumeView: MPVolumeView?
+    private var artworkTask: URLSessionDataTask?
+    private var nowPlayingArtwork: MPMediaItemArtwork?
+    private var lastNowPlayingSecond: Double = -1
+    private var isDisposed = false
 
     private lazy var playerView: IOSVideoPlayerView = {
         let view = IOSVideoPlayerView()
@@ -102,6 +117,10 @@ class KSPlayerRNView: UIView {
 
     override func willMove(toSuperview newSuperview: UIView?) {
         if newSuperview == nil, superview != nil {
+            isDisposed = true
+            artworkTask?.cancel()
+            artworkTask = nil
+            nowPlayingArtwork = nil
             // Stop native decoding and detach callbacks before React removes the view.
             onLoad = nil
             onProgress = nil
@@ -112,6 +131,7 @@ class KSPlayerRNView: UIView {
             onAudioTracks = nil
             onTextTracks = nil
             onSubtitleText = nil
+            onPlaybackStateChanged = nil
             playerView.playTimeDidChange = nil
             playerView.delegate = nil
             playerView.playerLayer?.delegate = nil
@@ -120,6 +140,8 @@ class KSPlayerRNView: UIView {
             playerView.playerLayer?.stop()
             playerView.playerLayer?.player.view?.removeFromSuperview()
             playerView.playerLayer = nil
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
             volumeView?.removeFromSuperview()
             volumeView = nil
         }
@@ -144,6 +166,10 @@ class KSPlayerRNView: UIView {
 
         playerView.playTimeDidChange = { [weak self] currentTime, totalTime in
             guard let self = self else { return }
+            if currentTime.isFinite, floor(currentTime) != self.lastNowPlayingSecond {
+                self.lastNowPlayingSecond = floor(currentTime)
+                self.updateNowPlaying()
+            }
 
             // Progress event (throttled to 0.25 s)
             if abs(currentTime - self.lastReportedTime) >= 0.25 {
@@ -183,6 +209,7 @@ class KSPlayerRNView: UIView {
         }
 
         let options = KSOptions()
+        options.registerRemoteControll = true
         options.isSecondOpen = true
         options.isAccurateSeek = true
         options.canStartPictureInPictureAutomaticallyFromInline = pictureInPictureEnabled
@@ -201,6 +228,47 @@ class KSPlayerRNView: UIView {
 
         lastReportedTime = -1
         lastSubtitleText = ""
+        lastNowPlayingSecond = -1
+    }
+
+    private func updateNowPlaying() {
+        guard !isDisposed, let player = playerView.playerLayer?.player else { return }
+        let center = MPNowPlayingInfoCenter.default()
+        var info = center.nowPlayingInfo ?? [:]
+        info[MPMediaItemPropertyTitle] = mediaTitle.isEmpty ? "Strmify" : mediaTitle
+        info[MPMediaItemPropertyArtist] = mediaSubtitle.isEmpty ? "Strmify" : mediaSubtitle
+        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue
+        info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = rate
+        info[MPNowPlayingInfoPropertyPlaybackRate] = player.isPlaying ? rate : 0
+        if player.duration.isFinite, player.duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = player.duration
+        }
+        if player.currentPlaybackTime.isFinite {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(0, player.currentPlaybackTime)
+        }
+        info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
+        center.nowPlayingInfo = info
+        center.playbackState = player.isPlaying ? .playing : .paused
+    }
+
+    private func loadNowPlayingArtwork() {
+        artworkTask?.cancel()
+        artworkTask = nil
+        nowPlayingArtwork = nil
+        updateNowPlaying()
+        guard !isDisposed, let url = URL(string: artworkUrl),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
+        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
+        artworkTask = URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
+                  let data, data.count <= 10 * 1024 * 1024, let image = UIImage(data: data) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isDisposed, self.artworkUrl == url.absoluteString else { return }
+                self.nowPlayingArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                self.updateNowPlaying()
+            }
+        }
+        artworkTask?.resume()
     }
 
     // MARK: - Resize
@@ -354,6 +422,7 @@ class KSPlayerRNView: UIView {
 
 extension KSPlayerRNView: PlayerControllerDelegate {
     func playerController(state: KSPlayerState) {
+        guard !isDisposed else { return }
         switch state {
         case .readyToPlay:
             DispatchQueue.main.async {
@@ -383,6 +452,18 @@ extension KSPlayerRNView: PlayerControllerDelegate {
 
         default:
             break
+        }
+        if state == .paused || state == .buffering || state == .bufferFinished || state == .playedToTheEnd {
+            onPlaybackStateChanged?([
+                "isPlaying": state.isPlaying,
+                "isPaused": state == .paused || state == .playedToTheEnd,
+            ])
+        }
+        if state == .error {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+        } else {
+            updateNowPlaying()
         }
     }
 

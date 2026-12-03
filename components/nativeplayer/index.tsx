@@ -533,7 +533,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     const togglePlayPause = useCallback(() => {
         if (!playerState.isReady) return;
-        const nextPaused = !isPausedRef.current;
+        const nextPaused = playerState.isBuffering ? !isPausedRef.current : playerState.isPlaying;
         isPausedRef.current = nextPaused;
         setIsPaused(nextPaused);
         playerState.setIsPlaying(!nextPaused);
@@ -819,7 +819,14 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         }
         return undefined;
     }, [useEmbeddedSubtitles, selectedTextTrack]);
-    const videoSource = useMemo(() => ({ uri: videoUrl }), [videoUrl]);
+    const videoSource = useMemo(() => ({
+        uri: videoUrl,
+        metadata: {
+            title,
+            subtitle: tvShow ? `Season ${tvShow.season} \u00b7 Episode ${tvShow.episode}` : 'Strmify',
+            imageUri: artwork || undefined,
+        },
+    }), [videoUrl, title, artwork, tvShow?.season, tvShow?.episode]);
     const videoSelectedAudioTrack: SelectedTrack | undefined = useMemo(() => (
         selectedAudioTrack >= 0 ? { type: 'index', value: selectedAudioTrack } as SelectedTrack : undefined
     ), [selectedAudioTrack]);
@@ -858,6 +865,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                     selectedAudioTrack={videoSelectedAudioTrack}
                     selectedTextTrack={videoSelectedTextTrack}
                     controls={false}
+                    showNotificationControls
                     enterPictureInPictureOnLeave={pictureInPictureEnabled}
                     onRestoreUserInterfaceForPictureInPictureStop={handleRestorePictureInPicture}
                     playInBackground={false}

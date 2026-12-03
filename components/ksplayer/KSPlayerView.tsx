@@ -57,6 +57,9 @@ export interface KSOnSubtitleTextData { text: string }
 
 export interface KSPlayerViewProps {
   url: string;
+  mediaTitle?: string;
+  mediaSubtitle?: string;
+  artworkUrl?: string;
   headers?: Record<string, string>;
   paused?: boolean;
   muted?: boolean;
@@ -70,6 +73,7 @@ export interface KSPlayerViewProps {
   onBuffer?: (data: KSOnBufferData) => void;
   onError?: (data: KSOnErrorData) => void;
   onEnd?: () => void;
+  onPlaybackStateChanged?: (data: { isPlaying: boolean; isPaused: boolean }) => void;
   onReadyForDisplay?: () => void;
   onAudioTracks?: (data: { audioTracks: KSAudioTrack[] }) => void;
   onTextTracks?: (data: { textTracks: KSTextTrack[] }) => void;
@@ -169,6 +173,10 @@ export const KSPlayerView = forwardRef<KSPlayerRef, KSPlayerViewProps>((props, r
         ref={nativeRef}
         style={StyleSheet.absoluteFill}
         url={props.url}
+        mediaTitle={props.mediaTitle ?? ''}
+        mediaSubtitle={props.mediaSubtitle ?? ''}
+        artworkUrl={props.artworkUrl ?? ''}
+        onPlaybackStateChanged={(event: NativeSyntheticEvent<{ isPlaying: boolean; isPaused: boolean }>) => props.onPlaybackStateChanged?.(event.nativeEvent)}
         headers={props.headers ?? {}}
         paused={props.paused ?? false}
         muted={props.muted ?? false}
