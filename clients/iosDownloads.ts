@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native';
 
 type NativeDownloads = {
   addListener(event: 'onPreparationExpired', listener: (event: { id: string }) => void): { remove(): void };
-  list(): Promise<string>;
+  list(): string;
   startDirect(payload: string): Promise<void>;
   registerTorrent(payload: string): Promise<void>;
   forgetTorrent(hash: string): Promise<void>;
@@ -49,7 +49,8 @@ export function subscribeNativeDownloads(listener: () => void): () => void {
 export function refreshNativeDownloads(): Promise<void> {
   if (!iosDownloads) return Promise.resolve();
   if (refreshing) return refreshing;
-  refreshing = iosDownloads.list().then(payload => {
+  refreshing = Promise.resolve().then(() => {
+    const payload = iosDownloads.list();
     const rows: unknown = JSON.parse(payload);
     if (!Array.isArray(rows)) throw new Error('Unable to read native download progress.');
     progress.clear();
