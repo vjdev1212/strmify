@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { GlassView } from 'expo-glass-effect';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import { GlassView } from 'expo-glass-effect';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -21,11 +21,12 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
     const insets = useSafeAreaInsets();
     const [orientation, setOrientation] = useState(ScreenOrientation.Orientation.UNKNOWN);
     useEffect(() => {
+        if (Platform.OS !== 'ios' || Platform.isPad) return;
         let active = true;
         let receivedEvent = false;
         const subscription = ScreenOrientation.addOrientationChangeListener(event => {
             receivedEvent = true;
-            setOrientation(event.orientationInfo.orientation);
+            if (active) setOrientation(event.orientationInfo.orientation);
         });
         void ScreenOrientation.getOrientationAsync().then(value => {
             if (active && !receivedEvent) setOrientation(value);
@@ -35,6 +36,9 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
             ScreenOrientation.removeOrientationChangeListener(subscription);
         };
     }, []);
+    // Expo uses interface orientation on iOS: landscape-right puts the camera on the left.
+    const leftInset = orientation === ScreenOrientation.Orientation.LANDSCAPE_RIGHT ? Math.max(30, insets.left + 12) : 30;
+    const rightInset = orientation === ScreenOrientation.Orientation.LANDSCAPE_LEFT ? Math.max(30, insets.right + 12) : 30;
     const width = useSharedValue(0);
     const side = useSharedValue(0);
     const start = useSharedValue(0);
@@ -113,7 +117,7 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
 
     return <GestureDetector gesture={gesture}>
         <View style={styles.touchArea} onLayout={event => width.set(event.nativeEvent.layout.width)}>
-            <View pointerEvents="none" style={[styles.gestureZoneLeft, orientation === ScreenOrientation.Orientation.LANDSCAPE_LEFT && insets.left > 0 && { paddingLeft: insets.left + 24 }]}
+            <View pointerEvents="none" style={[styles.gestureZoneLeft, { paddingLeft: leftInset }]}
                 accessible accessibilityRole="adjustable" accessibilityLabel="Screen brightness"
                 accessibilityValue={{ min: 0, max: 100, now: percent.brightness }}
                 accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -122,8 +126,7 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
                     light.set(value / 100);
                     applyAdjustment(1, value);
                 }}>
-                {activeAdjustment === 1 && <View style={adjustmentStyles.container}>
-                  <GlassView glassEffectStyle="regular" style={adjustmentStyles.glass} />
+                {activeAdjustment === 1 && <GlassView glassEffectStyle="clear" style={adjustmentStyles.container}>
                   <View style={adjustmentStyles.content}>
                     <PlayerAdjustmentIcon kind="brightness" />
                     <View style={styles.pillTrack}>
@@ -131,9 +134,9 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
                     </View>
                     <Text style={[styles.pillPercent, adjustmentStyles.percent]}>{percent.brightness}%</Text>
                   </View>
-                </View>}
+                </GlassView>}
             </View>
-            <View pointerEvents="none" style={[styles.gestureZoneRight, orientation === ScreenOrientation.Orientation.LANDSCAPE_RIGHT && insets.right > 0 && { paddingRight: insets.right + 24 }]}
+            <View pointerEvents="none" style={[styles.gestureZoneRight, { paddingRight: rightInset }]}
                 accessible accessibilityRole="adjustable" accessibilityLabel="Playback volume"
                 accessibilityValue={{ min: 0, max: 100, now: percent.volume }}
                 accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -142,8 +145,7 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
                     sound.set(value / 100);
                     applyAdjustment(2, value);
                 }}>
-                {activeAdjustment === 2 && <View style={adjustmentStyles.container}>
-                  <GlassView glassEffectStyle="regular" style={adjustmentStyles.glass} />
+                {activeAdjustment === 2 && <GlassView glassEffectStyle="clear" style={adjustmentStyles.container}>
                   <View style={adjustmentStyles.content}>
                     <PlayerAdjustmentIcon kind="volume" muted={percent.volume === 0} />
                     <View style={styles.pillTrack}>
@@ -151,7 +153,7 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
                     </View>
                     <Text style={[styles.pillPercent, adjustmentStyles.percent]}>{percent.volume}%</Text>
                   </View>
-                </View>}
+                </GlassView>}
             </View>
         </View>
     </GestureDetector>;
@@ -162,18 +164,6 @@ const adjustmentStyles = StyleSheet.create({
         width: 48,
         height: 180,
         borderRadius: 24,
-    },
-    glass: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        width: 48,
-        height: 180,
-        borderRadius: 24,
-        backgroundColor: 'rgba(25,25,25,0.3)',
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: 'rgba(255,255,255,0.2)',
-        overflow: 'hidden',
     },
     content: {
         flex: 1,
