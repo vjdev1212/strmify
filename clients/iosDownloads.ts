@@ -72,7 +72,7 @@ export function observeNativeDownloads(): () => void {
   const active = () => {
     if (timer) clearInterval(timer);
     timer = undefined;
-    if (AppState.currentState === 'active') { update();     timer = setInterval(update, 3000); }
+    if (AppState.currentState === 'active') { update(); timer = setInterval(update, 3000); }
   };
   active();
   const subscription = AppState.addEventListener('change', active);
