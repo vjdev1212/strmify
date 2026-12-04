@@ -47,6 +47,7 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
     useEffect(() => { sound.set(volume); }, [volume, sound]);
 
     const applyAdjustment = useCallback((which: number, value: number) => {
+        if ((which !== 1 && which !== 2) || !Number.isFinite(value)) return;
         const level = value / 100;
         if (which === 1) {
             onBrightnessChange(level);
@@ -76,24 +77,32 @@ export default function PlayerAdjustmentGestures({ brightness, volume, onBrightn
             .activeOffsetY([-10, 10])
             .failOffsetX([-20, 20])
             .onTouchesDown((event, manager) => {
+                'worklet';
                 const x = event.allTouches[0]?.x;
                 if (x === undefined || width.get() <= 0 || (x > width.get() * 0.3 && x < width.get() * 0.7)) manager.fail();
             })
             .onStart(event => {
+                'worklet';
                 side.set(event.x <= width.get() * 0.3 ? 1 : 2);
                 start.set(side.get() === 1 ? light.get() : sound.get());
             })
             .onUpdate(event => {
+                'worklet';
                 const value = Math.max(0, Math.min(1, start.get() - event.translationY / 250));
                 if (side.get() === 1) light.set(value);
                 else sound.set(value);
             })
             .onEnd(() => {
+                'worklet';
                 const which = side.get();
                 if (which) scheduleOnRN(applyAdjustment, which, Math.round((which === 1 ? light.get() : sound.get()) * 100));
             })
-            .onFinalize(() => { side.set(0); });
+            .onFinalize(() => {
+                'worklet';
+                side.set(0);
+            });
         const tap = Gesture.Tap().maxDistance(10).onEnd((_event, success) => {
+            'worklet';
             if (success) scheduleOnRN(onTap);
         });
         return Gesture.Exclusive(pan, tap);

@@ -38,6 +38,6 @@ RCT_EXTERN_METHOD(enterFullscreen:(nonnull NSNumber *)node)
 RCT_EXTERN_METHOD(exitFullscreen:(nonnull NSNumber *)node)
 RCT_EXTERN_METHOD(enterPictureInPicture:(nonnull NSNumber *)node)
 RCT_EXTERN_METHOD(exitPictureInPicture:(nonnull NSNumber *)node)
-RCT_EXTERN_METHOD(setBrightness:(nonnull NSNumber *)node value:(CGFloat)value)
-RCT_EXTERN_METHOD(setVolume:(nonnull NSNumber *)node value:(float)value)
+RCT_EXTERN_METHOD(setBrightness:(nonnull NSNumber *)node value:(nonnull NSNumber *)value)
+RCT_EXTERN_METHOD(setVolume:(nonnull NSNumber *)node value:(nonnull NSNumber *)value)
 @end
