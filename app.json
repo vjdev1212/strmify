@@ -17,6 +17,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.vijayyuvi.strmify",
       "infoPlist": {
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true,
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,

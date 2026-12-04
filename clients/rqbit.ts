@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import { getDownloadMetadata } from '@/utils/DownloadMetadata';
 
@@ -39,6 +40,7 @@ interface AddResponse {
 }
 
 interface NativeRqbit {
+  prepareDownloads?(temporaryHashes: string[]): Promise<string>;
   start(): Promise<string>;
   stop(): Promise<void>;
 }
@@ -118,6 +120,7 @@ class RqbitClient {
   private mutations: Promise<unknown> = Promise.resolve();
   private playbackUsers = new Map<string, number>();
   private playbackActive = true;
+  private downloadDirectory?: string;
 
   private temporaryHashes(): string[] {
     const stored = storageService.getItem(StorageKeys.TEMPORARY_TORRENTS_KEY);
@@ -234,7 +237,12 @@ class RqbitClient {
       if (!native) {
         return Promise.reject(new Error('Torrent support requires a new native Strmify build. It is not available in Expo Go.'));
       }
-      this.starting = native.start().catch(() => {
+      this.starting = (async () => {
+        if (Platform.OS === 'ios' && native.prepareDownloads) {
+          this.downloadDirectory = await native.prepareDownloads(this.temporaryHashes());
+        }
+        return native.start();
+      })().catch(() => {
         this.starting = null;
         throw new Error('Unable to start torrent support. Check available storage and restart Strmify.');
       });
@@ -357,7 +365,10 @@ class RqbitClient {
         if (temporary) this.markTemporary(meta.details.info_hash, true);
         // rqbit's HTTP add API does not expose AddTorrentOptions.paused.
         // Clear the initial selection as soon as initialization finishes.
-        const added = await this.request<AddResponse>(`/torrents?is_url=true&overwrite=true&only_files=${selected}&sub_folder=${encodeURIComponent(meta.details.info_hash)}`, {
+        const location = !temporary && this.downloadDirectory
+          ? `output_folder=${encodeURIComponent(`${this.downloadDirectory}/${meta.details.info_hash}`)}`
+          : `sub_folder=${encodeURIComponent(meta.details.info_hash)}`;
+        const added = await this.request<AddResponse>(`/torrents?is_url=true&overwrite=true&only_files=${selected}&${location}`, {
           method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: normalized,
         }, 120000);
         if (added.id == null) throw new Error('The torrent could not be added.');

@@ -4,6 +4,11 @@ import MediaPlayer
 import React
 import KSPlayer
 
+private final class HiddenAdjustmentIndicator: UIView, BrightnessVolumeViewProtocol {
+    func setProgress(_ progress: Float, type: UInt) {}
+    func move(to view: UIView) {}
+}
+
 @objc(KSPlayerRNView)
 class KSPlayerRNView: UIView {
 
@@ -73,7 +78,8 @@ class KSPlayerRNView: UIView {
     private var lastNowPlayingSecond: Double = -1
     private var isDisposed = false
     private var originalBrightness: CGFloat?
-    private var originalAdjustmentIndicatorHidden: Bool?
+    private var originalAdjustmentIndicator: (UIView & BrightnessVolumeViewProtocol)?
+    private let hiddenAdjustmentIndicator = HiddenAdjustmentIndicator()
 
     private lazy var playerView: IOSVideoPlayerView = {
         let view = IOSVideoPlayerView()
@@ -128,10 +134,11 @@ class KSPlayerRNView: UIView {
                 UIScreen.main.brightness = originalBrightness
                 self.originalBrightness = nil
             }
-            if let originalAdjustmentIndicatorHidden {
-                BrightnessVolume.shared.progressView.isHidden = originalAdjustmentIndicatorHidden
-                self.originalAdjustmentIndicatorHidden = nil
+            if let originalAdjustmentIndicator,
+               BrightnessVolume.shared.progressView === hiddenAdjustmentIndicator {
+                BrightnessVolume.shared.progressView = originalAdjustmentIndicator
             }
+            self.originalAdjustmentIndicator = nil
             artworkTask?.cancel()
             artworkTask = nil
             nowPlayingArtwork = nil
@@ -168,12 +175,12 @@ class KSPlayerRNView: UIView {
         guard !hasSetup else { return }
         hasSetup = true
 
-        // React renders the adjustment sliders; KSPlayer also observes system changes.
-        originalAdjustmentIndicatorHidden = BrightnessVolume.shared.progressView.isHidden
-        BrightnessVolume.shared.progressView.isHidden = true
-
         backgroundColor = .black
         addSubview(playerView)
+        // Install after creating the native player, which can configure its own HUD.
+        originalAdjustmentIndicator = BrightnessVolume.shared.progressView
+        originalAdjustmentIndicator?.removeFromSuperview()
+        BrightnessVolume.shared.progressView = hiddenAdjustmentIndicator
 
         NSLayoutConstraint.activate([
             playerView.topAnchor.constraint(equalTo: topAnchor),
