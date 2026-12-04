@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native';
 
 type NativeDownloads = {
   addListener(event: 'onPreparationExpired', listener: (event: { id: string }) => void): { remove(): void };
+  addListener(event: 'onDownloadsChanged', listener: () => void): { remove(): void };
   list(): string;
   startDirect(payload: string): Promise<void>;
   registerTorrent(payload: string): Promise<void>;
@@ -67,14 +68,12 @@ export function refreshNativeDownloads(): Promise<void> {
 
 export function observeNativeDownloads(): () => void {
   if (!iosDownloads) return () => {};
-  let timer: ReturnType<typeof setInterval> | undefined;
   const update = () => { void refreshNativeDownloads().catch(() => {}); };
   const active = () => {
-    if (timer) clearInterval(timer);
-    timer = undefined;
-    if (AppState.currentState === 'active') { update(); timer = setInterval(update, 3000); }
+    if (AppState.currentState === 'active') update();
   };
+  const changed = iosDownloads.addListener('onDownloadsChanged', update);
   active();
   const subscription = AppState.addEventListener('change', active);
-  return () => { subscription.remove(); if (timer) clearInterval(timer); };
+  return () => { subscription.remove(); changed.remove(); };
 }

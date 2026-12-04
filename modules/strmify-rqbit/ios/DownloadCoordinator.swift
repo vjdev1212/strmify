@@ -27,6 +27,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private weak var previousNotificationDelegate: UNUserNotificationCenterDelegate?
   var backgroundCompletion: (() -> Void)?
   var onPreparationExpired: ((String) -> Void)?
+  var onDownloadsChanged: (() -> Void)?
   private lazy var session: URLSession = {
     let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
     configuration.isDiscretionary = false
@@ -305,6 +306,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private func publish() {
     guard restoreFailure == nil else { return }
     do { try persist() } catch { restoreFailure = error }
+    onDownloadsChanged?()
     for record in records.values { updateActivity(record) }
   }
 

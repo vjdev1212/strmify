@@ -4,11 +4,14 @@ import UIKit
 public final class DownloadsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StrmifyDownloads")
-    Events("onPreparationExpired")
+    Events("onPreparationExpired", "onDownloadsChanged")
     OnCreate {
       DispatchQueue.main.async {
         DownloadCoordinator.shared.onPreparationExpired = { [weak self] id in
           self?.sendEvent("onPreparationExpired", ["id": id])
+        }
+        DownloadCoordinator.shared.onDownloadsChanged = { [weak self] in
+          self?.sendEvent("onDownloadsChanged", [:])
         }
       }
     }
