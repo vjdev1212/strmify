@@ -195,14 +195,19 @@ jobs:
           ZIP_FILE="${IPA_FILE}.zip"
           zip -j "$ZIP_FILE" "$IPA_FILE"
           echo "Development ZIP created: $ZIP_FILE"
-      - name: Upload build artifacts
+      - name: Upload IPA for direct download
         if: '${{ always() }}'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: 'strmify-ios-dev-${{ steps.app-metadata.outputs.name }}-v${{ steps.app-metadata.outputs.version }}'
-          path: |-
-            ios/build/${{ steps.app-metadata.outputs.name }}_Dev_v${{ steps.app-metadata.outputs.version }}.ipa
-            ios/build/${{ steps.app-metadata.outputs.name }}_Dev_v${{ steps.app-metadata.outputs.version }}.ipa.zip
+          path: ios/build/${{ steps.app-metadata.outputs.name }}_Dev_v${{ steps.app-metadata.outputs.version }}.ipa
+          archive: false
           if-no-files-found: error
-          compression-level: 0
+          retention-days: 14
+      - name: Upload IPA ZIP for download
+        if: '${{ always() }}'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ios/build/${{ steps.app-metadata.outputs.name }}_Dev_v${{ steps.app-metadata.outputs.version }}.ipa.zip
+          archive: false
+          if-no-files-found: error
           retention-days: 14
