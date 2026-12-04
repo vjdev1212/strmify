@@ -231,6 +231,7 @@ const MediaPlayerScreen: React.FC = () => {
       : undefined;
   const isLocalDownload = String(imdbid ?? '').startsWith('rqbit:');
   const artwork = isLocalDownload ? '' : `https://images.metahub.space/background/medium/${imdbid}/img`;
+  const poster = isLocalDownload ? '' : `https://images.metahub.space/poster/medium/${imdbid}/img`;
 
   const [streams, setStreams] = useState<Stream[]>([]);
   const [currentStreamIndex, setCurrentStreamIndex] = useState<number>(0);
@@ -880,6 +881,7 @@ const MediaPlayerScreen: React.FC = () => {
           back={handleBack}
           resumePlaybackSettings={resumePlaybackSettings}
           artwork={artwork as string}
+          poster={poster}
           subtitles={subtitles}
           openSubtitlesClient={openSubtitlesClient}
           isLoadingSubtitles={isLoadingSubtitles}

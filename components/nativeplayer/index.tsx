@@ -74,6 +74,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     resumePlaybackSettings,
     pictureInPictureEnabled = true,
     artwork,
+    poster,
     subtitles = [],
     openSubtitlesClient,
     updateProgress,
@@ -824,9 +825,9 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         metadata: {
             title,
             subtitle: tvShow ? `Season ${tvShow.season} \u00b7 Episode ${tvShow.episode}` : 'Strmify',
-            imageUri: artwork || undefined,
+            imageUri: poster || undefined,
         },
-    }), [videoUrl, title, artwork, tvShow?.season, tvShow?.episode]);
+    }), [videoUrl, title, poster, tvShow?.season, tvShow?.episode]);
     const videoSelectedAudioTrack: SelectedTrack | undefined = useMemo(() => (
         selectedAudioTrack >= 0 ? { type: 'index', value: selectedAudioTrack } as SelectedTrack : undefined
     ), [selectedAudioTrack]);
