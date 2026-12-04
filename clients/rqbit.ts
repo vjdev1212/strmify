@@ -1,7 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { StorageKeys, storageService } from '@/utils/StorageService';
-import { getDownloadMetadata } from '@/utils/DownloadMetadata';
+import { getDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
+import { authorizeDownloadControls, iosDownloads } from '@/clients/iosDownloads';
 
 export interface TorrentFile {
   id: number;
@@ -116,6 +117,16 @@ export function pickTorrentFile(
 }
 
 class RqbitClient {
+  async registerBackgroundDownload(record: DownloadMetadata, started = false): Promise<void> {
+    if (!iosDownloads) return;
+    const base = await this.start();
+    const length = record.length ?? (await this.request<TorrentDetails>(`/torrents/${record.infoHash}`)).files?.[record.fileIdx]?.length;
+    await iosDownloads.registerTorrent(JSON.stringify({
+      id: `torrent:${record.infoHash}:${record.fileIdx}`, title: record.title,
+      hash: record.infoHash, fileIdx: record.fileIdx, url: base,
+      total: length ?? 0, bytes: 0, speed: 0, detail: '', state: started ? 'downloading' : 'paused',
+    }));
+  }
   private starting: Promise<string> | null = null;
   private mutations: Promise<unknown> = Promise.resolve();
   private playbackUsers = new Map<string, number>();
@@ -406,15 +417,32 @@ class RqbitClient {
   }
 
   resume(id: number): Promise<void> {
-    return this.serialize(async () => { await this.request(`/torrents/${id}/start`, { method: 'POST' }); });
+    return this.serialize(async () => {
+      authorizeDownloadControls();
+      await this.request(`/torrents/${id}/start`, { method: 'POST' });
+      if (iosDownloads) {
+        const torrent = (await this.listTorrents()).find(item => item.id === id);
+        for (const record of getDownloadMetadata().filter(item => item.infoHash === torrent?.info_hash)) {
+          await this.registerBackgroundDownload(record, true);
+        }
+      }
+    });
   }
 
   remove(id: number): Promise<void> {
-    return this.serialize(async () => { await this.request(`/torrents/${id}/forget`, { method: 'POST' }); });
+    return this.removeDownload(id, 'forget');
   }
 
   deleteFiles(id: number): Promise<void> {
-    return this.serialize(async () => { await this.request(`/torrents/${id}/delete`, { method: 'POST' }); });
+    return this.removeDownload(id, 'delete');
+  }
+
+  private removeDownload(id: number, action: 'forget' | 'delete'): Promise<void> {
+    return this.serialize(async () => {
+      const torrent = iosDownloads ? (await this.listTorrents()).find(item => item.id === id) : undefined;
+      await this.request(`/torrents/${id}/${action}`, { method: 'POST' });
+      if (torrent) await iosDownloads?.forgetTorrent(torrent.info_hash);
+    });
   }
 }
 

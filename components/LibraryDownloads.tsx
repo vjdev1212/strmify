@@ -13,6 +13,7 @@ import { showAlert } from '@/utils/platform';
 import { getDownloadMetadata, removeDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
 import { getPlaybackResume } from '@/utils/PlaybackResume';
 import { directDownloads, type DirectDownload } from '@/clients/directDownloads';
+import { nativeDownloadProgress } from '@/clients/iosDownloads';
 
 type Download = RqbitTorrent & { stats?: RqbitStats; metadata?: DownloadMetadata; direct?: DirectDownload; pending?: PendingTorrentDownload };
 
@@ -238,6 +239,7 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       const downloading = stats?.state === 'live' && !stats.finished;
       const progress = stats && stats.total_bytes > 0 ? ` • ${Math.min(100, stats.progress_bytes / stats.total_bytes * 100).toFixed(1)}%` : '';
       const status = item.pending ? ({ queued: 'Queued', resolving: 'Fetching torrent metadata?', configuring: 'Starting download?', error: 'Unable to prepare torrent. Retry or choose another stream.' }[item.pending.state]) : stats?.finished ? 'Downloaded' : stats?.state === 'paused' ? 'Paused' : stats?.state === 'error' ? 'Download failed' : stats?.state === 'initializing' ? 'Checking files' : stats ? 'Downloading' : 'Progress unavailable';
+      const native = nativeDownloadProgress(item.direct ? `direct:${item.id}` : `torrent:${item.info_hash}:${item.metadata?.fileIdx ?? 0}`);
       return <View style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 16, gap: 16 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')}>
           <View style={{ width: 88, height: POSTER_HEIGHT, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.borderStrong }}>
@@ -249,6 +251,7 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
           {item.metadata && <Text style={{ color: colors.textMuted }}>{item.metadata.type === 'series' ? 'TV Show' : 'Movie'}</Text>}
           {episode && <Text style={{ color: colors.textMuted }}>{episode}</Text>}
           <Text style={{ color: colors.textMuted, fontVariant: ['tabular-nums'] }}>{busy === item.id ? 'Please wait…' : `${status}${progress}`}</Text>
+          {!!native?.detail && !['Downloading', 'Paused', 'Download complete'].includes(native.detail) && <Text style={{ color: colors.textMuted }}>{native.detail}</Text>}
           {downloading && fraction !== undefined && <View
             accessibilityRole="progressbar"
             accessibilityLabel="Download progress"

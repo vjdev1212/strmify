@@ -25,12 +25,12 @@ Pod::Spec.new do |s|
   s.swift_version = '5.0'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.source_files = '*.swift'
+  s.source_files = '*.swift', 'Shared/*.swift'
   s.vendored_frameworks = 'Frameworks/StrmifyRqbitCore.xcframework'
   s.resource_bundles = {
     'StrmifyRqbitNotices' => ['../LICENSE-rqbit', '../THIRD_PARTY_NOTICES.md']
   }
-  s.frameworks = 'Security', 'SystemConfiguration'
+  s.frameworks = 'Security', 'SystemConfiguration', 'ActivityKit', 'BackgroundTasks', 'UserNotifications'
   s.libraries = 'c++', 'resolv'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

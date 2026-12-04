@@ -1,8 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import type { DownloadMetadata } from '@/utils/DownloadMetadata';
 import { samePlaybackMedia } from '@/utils/PlaybackResume';
+import { iosDownloads, authorizeDownloadControls, nativeDownloadProgress, refreshNativeDownloads, subscribeNativeDownloads } from '@/clients/iosDownloads';
 
 export type DirectDownload = Omit<DownloadMetadata, 'infoHash' | 'fileIdx'> & {
   id: number;
@@ -24,12 +25,44 @@ export function isDirectDownloadUrl(url?: string): boolean {
   } catch { return false; }
 }
 
+function directRequestHeaders(headers?: Record<string, string>): Record<string, string> | undefined {
+  if (headers === undefined) return undefined;
+  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+    throw new Error('This stream has invalid download headers. Choose another stream.');
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(name) || typeof value !== 'string' || /[\r\n\0]/.test(value)) {
+      throw new Error('This stream has invalid download headers. Choose another stream.');
+    }
+  }
+  return headers;
+}
+
 type Job = { task: FileSystem.DownloadResumable; pausing: boolean; finished: Promise<void> };
 
 class DirectDownloads {
   private jobs = new Map<number, Job>();
   private observing = false;
   private listeners = new Set<() => void>();
+
+  constructor() {
+    subscribeNativeDownloads(() => {
+      const records = this.records();
+      let changed = false;
+      const next = records.flatMap(record => {
+        const native = nativeDownloadProgress(`direct:${record.id}`);
+        if (!native) return [record];
+        if (native.state === 'cancelled') { changed = true; return []; }
+        if (record.state === native.state && record.bytes === native.bytes && record.total === native.total && record.speed === native.speed) return [record];
+        changed = true;
+        return [{ ...record, state: native.state, bytes: native.bytes, total: native.total, speed: native.speed, resumeData: undefined }];
+      });
+      if (changed) {
+        storageService.setItem(StorageKeys.DIRECT_DOWNLOADS_KEY, JSON.stringify(next));
+        this.notify();
+      }
+    });
+  }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -56,7 +89,7 @@ class DirectDownloads {
   }
 
   list(): DirectDownload[] {
-    return this.records().map(item => item.state === 'downloading' && !this.jobs.has(item.id)
+    return this.records().map(item => item.state === 'downloading' && !this.jobs.has(item.id) && !nativeDownloadProgress(`direct:${item.id}`)
       ? { ...item, state: 'paused', speed: 0 } : item);
   }
 
@@ -67,7 +100,9 @@ class DirectDownloads {
 
   async start(input: Omit<DirectDownload, 'id' | 'filename' | 'state' | 'bytes' | 'total' | 'speed' | 'resumeData'>): Promise<void> {
     if (!isDirectDownloadUrl(input.url)) throw new Error('Only direct video files can be downloaded. HLS/DASH playlists and embedded pages are not supported.');
-    const existing = this.list().find(item => item.url === input.url && samePlaybackMedia(item, input));
+    const url = new URL(input.url).href;
+    const headers = directRequestHeaders(input.headers);
+    const existing = this.list().find(item => (item.url === url || item.url === input.url) && samePlaybackMedia(item, input));
     if (existing) {
       if (existing.state !== 'completed') await this.resume(existing.id);
       return;
@@ -75,7 +110,7 @@ class DirectDownloads {
     const records = this.records();
     const id = -Math.max(Date.now(), ...records.map(item => -item.id + 1));
     const extension = new URL(input.url).pathname.match(/\.(mp4|mkv|webm|avi|mov|m4v|ts|mpeg|mpg)$/i)?.[1]?.toLowerCase() || 'mp4';
-    const record: DirectDownload = { ...input, id, filename: `direct-${-id}.${extension}`, state: 'paused', bytes: 0, total: 0, speed: 0 };
+    const record: DirectDownload = { ...input, url, headers, id, filename: `direct-${-id}.${extension}`, state: 'paused', bytes: 0, total: 0, speed: 0 };
     this.uri(record);
     storageService.setItem(StorageKeys.DIRECT_DOWNLOADS_KEY, JSON.stringify([...records, record]));
     this.notify();
@@ -83,6 +118,15 @@ class DirectDownloads {
   }
 
   async resume(id: number): Promise<void> {
+    if (iosDownloads) {
+      const record = this.records().find(item => item.id === id);
+      if (!record || record.state === 'completed') return;
+      authorizeDownloadControls();
+      await iosDownloads.startDirect(JSON.stringify({ ...record, url: new URL(record.url).href,
+        headers: directRequestHeaders(record.headers), id: `direct:${id}`, detail: '' }));
+      await refreshNativeDownloads();
+      return;
+    }
     if (this.jobs.has(id)) return;
     if (this.jobs.size >= 3) throw new Error('Pause a direct download before starting another. Up to three can run at once.');
     const record = this.records().find(item => item.id === id);
@@ -91,7 +135,11 @@ class DirectDownloads {
       this.observing = true;
       // The application-wide downloader outlives Library screen mounts.
       AppState.addEventListener('change', state => {
-        if (state !== 'active') for (const jobId of this.jobs.keys()) void this.pause(jobId).catch(() => {});
+        // iOS background URL sessions keep transferring while JavaScript is suspended.
+        // Android still needs a native foreground download service before it can do so.
+        if (Platform.OS !== 'ios' && state !== 'active') {
+          for (const jobId of this.jobs.keys()) void this.pause(jobId).catch(() => {});
+        }
       });
     }
     const uri = this.uri(record);
@@ -102,7 +150,7 @@ class DirectDownloads {
     let lastBytes = record.resumeData ? record.bytes : 0;
     const job: Job = { task: undefined!, pausing: false, finished: Promise.resolve() };
     job.task = FileSystem.createDownloadResumable(record.url, uri, {
-      headers: record.headers, sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
+      headers: record.headers, sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
     }, progress => {
       if (job.pausing || this.jobs.get(id) !== job) return;
       const now = Date.now();
@@ -137,6 +185,11 @@ class DirectDownloads {
   }
 
   async pause(id: number): Promise<void> {
+    if (iosDownloads && nativeDownloadProgress(`direct:${id}`)) {
+      await iosDownloads.action(`direct:${id}`, 'pause');
+      await refreshNativeDownloads();
+      return;
+    }
     const job = this.jobs.get(id);
     if (!job || job.pausing) return;
     job.pausing = true;
@@ -167,6 +220,11 @@ class DirectDownloads {
   }
 
   async remove(id: number): Promise<void> {
+    if (iosDownloads && nativeDownloadProgress(`direct:${id}`)) {
+      await iosDownloads.action(`direct:${id}`, 'cancel');
+      await refreshNativeDownloads();
+      return;
+    }
     const job = this.jobs.get(id);
     if (job?.pausing) throw new Error('Please wait for the download to pause.');
     await this.pause(id);
