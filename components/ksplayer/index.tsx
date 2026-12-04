@@ -75,6 +75,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     resumePlaybackSettings,
     pictureInPictureEnabled = true,
     artwork,
+    poster,
     subtitles = [],
     openSubtitlesClient,
     updateProgress,
@@ -803,7 +804,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                     url={videoUrl}
                     mediaTitle={title}
                     mediaSubtitle={tvShow ? `Season ${tvShow.season} \u00b7 Episode ${tvShow.episode}` : 'Strmify'}
-                    artworkUrl={artwork}
+                    artworkUrl={poster}
                     onPlaybackStateChanged={handlePlaybackStateChanged}
                     headers={videoHeaders}
                     paused={isPaused}

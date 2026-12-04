@@ -59,6 +59,7 @@ export interface MediaPlayerProps {
     autoPlay?: boolean;
     pictureInPictureEnabled?: boolean;
     artwork?: string;
+    poster?: string;
     subtitles?: Subtitle[];
     openSubtitlesClient: OpenSubtitlesClient;
     updateProgress: (event: PlaybackPositionEvent) => void;
