@@ -59,7 +59,8 @@ module.exports = function withDownloadActivity(config) {
       project.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', targetId);
       project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', targetId);
       project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', targetId);
-      const group = project.addPbxGroup([], targetName);
+      // Sources already include the extension directory; keep the group at the iOS root.
+      const group = project.addPbxGroup([], targetName, '');
       project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
       for (const file of ['DownloadIntents.swift', 'DownloadActivityWidget.swift', 'DownloadActivityAttributes.swift']) {
         const source = project.addSourceFile(`${targetName}/${file}`, { target: targetId }, group.uuid);
@@ -84,6 +85,7 @@ module.exports = function withDownloadActivity(config) {
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: '"$(inherited) STRMIFY_WIDGET"',
         TARGETED_DEVICE_FAMILY: '"1,2"', APPLICATION_EXTENSION_API_ONLY: 'YES',
         CODE_SIGN_STYLE: 'Automatic', GENERATE_INFOPLIST_FILE: 'NO',
+        INFOPLIST_FILE: `"${targetName}/${targetName}-Info.plist"`,
         MARKETING_VERSION: parent.MARKETING_VERSION || config.version,
         CURRENT_PROJECT_VERSION: parent.CURRENT_PROJECT_VERSION || '1',
       });
