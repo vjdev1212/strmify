@@ -60,7 +60,7 @@ module.exports = function withDownloadActivity(config) {
       project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', targetId);
       project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', targetId);
       // Sources already include the extension directory; keep the group at the iOS root.
-      const group = project.addPbxGroup([], targetName, '');
+      const group = project.addPbxGroup([], targetName, '.');
       project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
       for (const file of ['DownloadIntents.swift', 'DownloadActivityWidget.swift', 'DownloadActivityAttributes.swift']) {
         const source = project.addSourceFile(`${targetName}/${file}`, { target: targetId }, group.uuid);
