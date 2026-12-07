@@ -99,7 +99,7 @@ class TorrentDownloads {
             infoHash: prepared.infoHash, fileIdx: prepared.fileIdx, length: prepared.fileLength,
           });
           await rqbitClient.registerBackgroundDownload({
-            title: item.title, type: item.type, infoHash: prepared.infoHash,
+            title: item.title, poster: item.poster, type: item.type, infoHash: prepared.infoHash,
             fileIdx: prepared.fileIdx, length: prepared.fileLength,
           }, true);
           this.save(this.list().filter(record => record.id !== item.id));

@@ -19,6 +19,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private var timer: Timer?
   private var polling = false
   private var notificationStates: [String: String] = [:]
+  private var posterThumbnails: [String: Data] = [:]
+  private var requestedPosters = Set<String>()
   private var base: URL?
   private var continuedTask: BGTask?
   private var continuedIdentifier: String?
@@ -69,9 +71,9 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     center.delegate = self
     center.getNotificationCategories { categories in
       let controls = [
-        UNNotificationAction(identifier: "pause", title: "Pause", options: []),
+        UNNotificationAction(identifier: "pause", title: "Pause", options: [.foreground]),
         UNNotificationAction(identifier: "resume", title: "Resume", options: [.foreground]),
-        UNNotificationAction(identifier: "cancel", title: "Cancel download", options: [.destructive])
+        UNNotificationAction(identifier: "cancel", title: "Cancel download", options: [.destructive, .foreground])
       ]
       center.setNotificationCategories(categories.union([
         UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: controls, intentIdentifiers: [])
@@ -312,8 +314,13 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
 
   private func updateActivity(_ record: DownloadRecord) {
     guard record.hash != nil || record.isDirect else { return }
+    loadPoster(record.poster)
     let state = DownloadActivityAttributes.ContentState(title: record.title, state: record.state,
-      bytes: record.bytes, total: record.total, detail: record.detail)
+      bytes: record.bytes, total: record.total, detail: record.detail,
+      downloadSpeed: record.state == "downloading" ? record.speed : 0,
+      uploadSpeed: record.isDirect ? nil : (record.state == "downloading" ? record.uploadSpeed : 0),
+      posterData: record.poster.flatMap { posterThumbnails[$0] },
+      displayName: record.displayName.map { String($0.prefix(180)) })
     let content = ActivityContent(state: state, staleDate: record.state == "downloading" ? Date().addingTimeInterval(60) : nil)
     let existing = Activity<DownloadActivityAttributes>.activities.first { $0.attributes.id == record.id }
     let ended = record.state == "completed" || record.state == "cancelled"
@@ -332,10 +339,35 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != notificationState {
       notificationStates[record.id] = notificationState
       let notification = UNMutableNotificationContent()
-      notification.title = record.title; notification.body = record.detail
+      notification.title = record.title
+      notification.subtitle = String((record.displayName ?? "").prefix(180))
+      let downloaded = ByteCountFormatter.string(fromByteCount: record.bytes, countStyle: .file)
+      let total = record.total > 0 ? ByteCountFormatter.string(fromByteCount: record.total, countStyle: .file) : "Unknown size"
+      notification.body = "\(record.detail) · \(downloaded) / \(total)"
       notification.categoryIdentifier = "STRMIFY_DOWNLOAD"
       notification.userInfo = ["downloadId": record.id]
       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id, content: notification, trigger: nil))
+    }
+  }
+
+  private func loadPoster(_ source: String?) {
+    guard let source, !requestedPosters.contains(source),
+      let url = URL(string: source), url.scheme == "https" else { return }
+    requestedPosters.insert(source)
+    Task { @MainActor in
+      var request = URLRequest(url: url)
+      request.timeoutInterval = 15
+      guard let (data, response) = try? await URLSession.shared.data(for: request),
+        let response = response as? HTTPURLResponse, response.statusCode == 200,
+        let image = UIImage(data: data) else { return }
+      let format = UIGraphicsImageRendererFormat(); format.scale = 1
+      let renderer = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 48), format: format)
+      let thumbnail = renderer.image { _ in image.draw(in: CGRect(x: 0, y: 0, width: 32, height: 48)) }
+      // Keep the encoded image small enough for ActivityKit's 4 KB state limit.
+      guard let jpeg = thumbnail.jpegData(compressionQuality: 0.25), jpeg.count <= 1000 else { return }
+      if posterThumbnails.count >= 50 { posterThumbnails.removeAll() }
+      posterThumbnails[source] = jpeg
+      for record in records.values where record.poster == source { updateActivity(record) }
     }
   }
 
@@ -395,6 +427,12 @@ extension DownloadCoordinator {
   }
   func becameActive() {
     restore()
+    // Other notification integrations can replace the delegate after launch.
+    let center = UNUserNotificationCenter.current()
+    if center.delegate !== self {
+      previousNotificationDelegate = center.delegate
+      center.delegate = self
+    }
     attemptedContinuedProcessing = false
     startPolling()
     beginContinuedProcessing()
@@ -504,6 +542,7 @@ extension DownloadCoordinator {
           let complete = record.total > 0 && bytes >= record.total
           records[id]?.state = complete ? "completed" : stats.state == "live" ? "downloading" : stats.state == "initializing" ? "downloading" : stats.state
           records[id]?.speed = complete || stats.state != "live" ? 0 : (stats.live?.download_speed.mbps ?? 0) * 1024 * 1024
+          records[id]?.uploadSpeed = stats.state == "live" ? (stats.live?.upload_speed?.mbps ?? 0) * 1024 * 1024 : 0
           if complete { records[id]?.detail = "Download complete" }
           else if stats.state == "paused" && record.state != "paused" { records[id]?.detail = "Paused" }
           else if stats.state == "error" { records[id]?.detail = "Torrent error. Open Strmify to retry." }
@@ -533,7 +572,7 @@ extension DownloadCoordinator {
 
 private struct TorrentDownloadStats: Decodable {
   struct Speed: Decodable { var mbps: Double }
-  struct Live: Decodable { var download_speed: Speed }
+  struct Live: Decodable { var download_speed: Speed; var upload_speed: Speed? }
   var state: String
   var progress_bytes: Int64
   var finished: Bool

@@ -120,9 +120,11 @@ class RqbitClient {
   async registerBackgroundDownload(record: DownloadMetadata, started = false): Promise<void> {
     if (!iosDownloads) return;
     const base = await this.start();
-    const length = record.length ?? (await this.request<TorrentDetails>(`/torrents/${record.infoHash}`)).files?.[record.fileIdx]?.length;
+    const details = await this.request<TorrentDetails>(`/torrents/${record.infoHash}`);
+    const length = record.length ?? details.files?.[record.fileIdx]?.length;
     await iosDownloads.registerTorrent(JSON.stringify({
       id: `torrent:${record.infoHash}:${record.fileIdx}`, title: record.title,
+      poster: record.poster, displayName: details.files?.[record.fileIdx]?.name,
       hash: record.infoHash, fileIdx: record.fileIdx, url: base,
       total: length ?? 0, bytes: 0, speed: 0, detail: '', state: started ? 'downloading' : 'paused',
     }));
