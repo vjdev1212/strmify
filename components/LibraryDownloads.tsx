@@ -241,14 +241,18 @@ export default function LibraryDownloads({ header }: { header: React.ReactElemen
       const status = item.pending ? ({ queued: 'Queued', resolving: 'Fetching torrent metadata?', configuring: 'Starting download?', error: 'Unable to prepare torrent. Retry or choose another stream.' }[item.pending.state]) : stats?.finished ? 'Downloaded' : stats?.state === 'paused' ? 'Paused' : stats?.state === 'error' ? 'Download failed' : stats?.state === 'initializing' ? 'Checking files' : stats ? 'Downloading' : 'Progress unavailable';
       const native = nativeDownloadProgress(item.direct ? `direct:${item.id}` : `torrent:${item.info_hash}:${item.metadata?.fileIdx ?? 0}`);
       return <View style={{ flexDirection: 'row', alignItems: 'flex-start', padding: 16, gap: 16 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}, ${item.direct ? "direct download" : "torrent download"}${episode ? `, ${episode}` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')}>
           <View style={{ width: 88, height: POSTER_HEIGHT, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.borderStrong }}>
             {item.metadata?.poster ? <LibraryPoster uri={item.metadata.poster} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="film-outline" size={32} color={colors.textMuted} /></View>}
           </View>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}${episode ? `, ${episode}` : ''}${downloading && fraction !== undefined ? `, downloading ${(fraction * 100).toFixed(1)} percent` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')} style={{ flex: 1, gap: 4, minHeight: 48, paddingTop: 4, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Play ${title}, ${item.direct ? "direct download" : "torrent download"}${episode ? `, ${episode}` : ''}${downloading && fraction !== undefined ? `, downloading ${(fraction * 100).toFixed(1)} percent` : ''}`} disabled={playbackDisabled} onPress={() => void action(item, 'play')} style={{ flex: 1, gap: 4, minHeight: 48, paddingTop: 4, justifyContent: 'center' }}>
           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '600' }}>{title}</Text>
-          {item.metadata && <Text style={{ color: colors.textMuted }}>{item.metadata.type === 'series' ? 'TV Show' : 'Movie'}</Text>}
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            {item.metadata && <Text style={{ color: colors.textMuted }}>{item.metadata.type === 'series' ? 'TV Show' : 'Movie'}</Text>}
+            <Ionicons name={item.direct ? 'link-outline' : 'magnet-outline'} size={15} color={colors.textMuted}
+              accessibilityElementsHidden importantForAccessibility="no" />
+          </View>
           {episode && <Text style={{ color: colors.textMuted }}>{episode}</Text>}
           <Text style={{ color: colors.textMuted, fontVariant: ['tabular-nums'] }}>{busy === item.id ? 'Please wait…' : `${status}${progress}`}</Text>
           {!!native?.detail && !['Downloading', 'Paused', 'Download complete'].includes(native.detail) && <Text style={{ color: colors.textMuted }}>{native.detail}</Text>}
