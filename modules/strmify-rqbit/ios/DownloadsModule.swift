@@ -5,6 +5,9 @@ public final class DownloadsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StrmifyDownloads")
     Events("onPreparationExpired", "onDownloadsChanged")
+    AsyncFunction("setAppearance") { (style: String) in
+      DownloadCoordinator.shared.setAppearance(style)
+    }.runOnQueue(.main)
     OnCreate {
       DispatchQueue.main.async {
         DownloadCoordinator.shared.onPreparationExpired = { [weak self] id in

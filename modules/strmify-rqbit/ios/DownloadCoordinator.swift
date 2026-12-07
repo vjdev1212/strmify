@@ -17,12 +17,17 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private var readyWaiters: [CheckedContinuation<Void, Never>] = []
   private var restoreFailure: Error?
   private var timer: Timer?
+  private var directProgressTimer: Timer?
   private var polling = false
   private var notificationStates: [String: String] = [:]
-  private var posterThumbnails: [String: Data] = [:]
-  private var requestedPosters = Set<String>()
+  func setAppearance(_ style: String) {
+    guard ["automatic", "light", "dark"].contains(style) else { return }
+    UserDefaults.standard.set(style, forKey: "downloadActivityAppearance")
+    publish()
+  }
   private var base: URL?
   private var continuedTask: BGTask?
+  private var continuedDownloadIDs = Set<String>()
   private var continuedIdentifier: String?
   private var attemptedContinuedProcessing = false
   private var finiteTask: UIBackgroundTaskIdentifier = .invalid
@@ -70,13 +75,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     previousNotificationDelegate = center.delegate
     center.delegate = self
     center.getNotificationCategories { categories in
-      let controls = [
-        UNNotificationAction(identifier: "pause", title: "Pause", options: [.foreground]),
-        UNNotificationAction(identifier: "resume", title: "Resume", options: [.foreground]),
-        UNNotificationAction(identifier: "cancel", title: "Cancel download", options: [.destructive, .foreground])
-      ]
-      center.setNotificationCategories(categories.union([
-        UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: controls, intentIdentifiers: [])
+      center.setNotificationCategories(Set(categories.filter { $0.identifier != "STRMIFY_DOWNLOAD" }).union([
+        UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: [], intentIdentifiers: [])
       ]))
     }
     session.getAllTasks { allTasks in
@@ -161,7 +161,29 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       throw DownloadFailure.unavailable
     }
     task.resume()
+    observeDirectProgress()
+    beginContinuedProcessing()
     publish()
+  }
+
+  private func observeDirectProgress() {
+    guard directProgressTimer == nil else { return }
+    directProgressTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      guard !self.tasks.isEmpty else {
+        self.directProgressTimer?.invalidate(); self.directProgressTimer = nil
+        return
+      }
+      for (id, task) in self.tasks where !self.changing.contains(id) {
+        guard self.records[id]?.state == "downloading" else { continue }
+        let received = max(self.records[id]?.bytes ?? 0, task.countOfBytesReceived)
+        self.records[id]?.bytes = received
+        if task.countOfBytesExpectedToReceive > 0 {
+          self.records[id]?.total = task.countOfBytesExpectedToReceive
+        }
+      }
+      self.publish()
+    }
   }
 
   func registerTorrent(_ payload: String) throws {
@@ -193,8 +215,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       if record.isDirect {
         try await startDirect(String(decoding: JSONEncoder().encode(record), as: UTF8.self))
       } else {
-        // A resume intent opens the app. Allow its JS startup to reconnect rqbit.
-        for _ in 0..<100 where base == nil || UIApplication.shared.applicationState != .active {
+        // Wait for engine registration without requiring foreground presentation.
+        for _ in 0..<100 where base == nil {
           try await Task.sleep(nanoseconds: 100_000_000)
         }
         try await torrentAction(record, verb: "start")
@@ -221,7 +243,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     }
     if action == "cancel" {
       // Cancel keeps torrent data; permanent deletion is available in the app.
-      records[id]?.state = record.isDirect ? "cancelled" : "paused"
+      records[id]?.state = "cancelled"
       records[id]?.resumeData = nil
       if record.isDirect { try? FileManager.default.removeItem(at: destination(record)) }
     }
@@ -261,7 +283,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     guard let id = downloadTask.taskDescription, !changing.contains(id), records[id] != nil else { return }
     let now = Date()
     let previous = lastProgress[id] ?? (now, totalBytesWritten)
-    records[id]?.bytes = totalBytesWritten; records[id]?.total = max(0, totalBytesExpectedToWrite)
+    records[id]?.bytes = totalBytesWritten
+    if totalBytesExpectedToWrite > 0 { records[id]?.total = totalBytesExpectedToWrite }
     if now.timeIntervalSince(previous.0) >= 1 {
       records[id]?.speed = Double(max(0, totalBytesWritten - previous.1)) / now.timeIntervalSince(previous.0)
       lastProgress[id] = (now, totalBytesWritten); publish()
@@ -310,17 +333,18 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     do { try persist() } catch { restoreFailure = error }
     onDownloadsChanged?()
     for record in records.values { updateActivity(record) }
+    updateContinuedProgress()
+    finishContinuedIfIdle()
   }
 
   private func updateActivity(_ record: DownloadRecord) {
     guard record.hash != nil || record.isDirect else { return }
-    loadPoster(record.poster)
-    let state = DownloadActivityAttributes.ContentState(title: record.title, state: record.state,
-      bytes: record.bytes, total: record.total, detail: record.detail,
+    let state = DownloadActivityAttributes.ContentState(title: String(record.title.prefix(120)), state: record.state,
+      bytes: record.bytes, total: record.total, detail: String(record.detail.prefix(180)),
       downloadSpeed: record.state == "downloading" ? record.speed : 0,
       uploadSpeed: record.isDirect ? nil : (record.state == "downloading" ? record.uploadSpeed : 0),
-      posterData: record.poster.flatMap { posterThumbnails[$0] },
-      displayName: record.displayName.map { String($0.prefix(180)) })
+      displayName: record.displayName.map { String($0.prefix(180)) },
+      appearance: UserDefaults.standard.string(forKey: "downloadActivityAppearance"))
     let content = ActivityContent(state: state, staleDate: record.state == "downloading" ? Date().addingTimeInterval(60) : nil)
     let existing = Activity<DownloadActivityAttributes>.activities.first { $0.attributes.id == record.id }
     let ended = record.state == "completed" || record.state == "cancelled"
@@ -335,39 +359,17 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       _ = try? Activity.request(attributes: DownloadActivityAttributes(id: record.id), content: content, pushType: nil)
     }
     // A normal notification is a fallback for people who disable Live Activities.
-    let notificationState = "\(record.state):\(record.detail)"
+    let progressPercent = record.total > 0 ? Int(min(100, max(0, Double(record.bytes) / Double(record.total) * 100))) : nil
+    let notificationState = "\(record.state):\(record.detail):\(progressPercent ?? -1)"
     if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != notificationState {
       notificationStates[record.id] = notificationState
       let notification = UNMutableNotificationContent()
       notification.title = record.title
       notification.subtitle = String((record.displayName ?? "").prefix(180))
-      let downloaded = ByteCountFormatter.string(fromByteCount: record.bytes, countStyle: .file)
-      let total = record.total > 0 ? ByteCountFormatter.string(fromByteCount: record.total, countStyle: .file) : "Unknown size"
-      notification.body = "\(record.detail) · \(downloaded) / \(total)"
+      notification.body = progressPercent.map { "\(record.detail) · \($0)%" } ?? record.detail
       notification.categoryIdentifier = "STRMIFY_DOWNLOAD"
       notification.userInfo = ["downloadId": record.id]
       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id, content: notification, trigger: nil))
-    }
-  }
-
-  private func loadPoster(_ source: String?) {
-    guard let source, !requestedPosters.contains(source),
-      let url = URL(string: source), url.scheme == "https" else { return }
-    requestedPosters.insert(source)
-    Task { @MainActor in
-      var request = URLRequest(url: url)
-      request.timeoutInterval = 15
-      guard let (data, response) = try? await URLSession.shared.data(for: request),
-        let response = response as? HTTPURLResponse, response.statusCode == 200,
-        let image = UIImage(data: data) else { return }
-      let format = UIGraphicsImageRendererFormat(); format.scale = 1
-      let renderer = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 48), format: format)
-      let thumbnail = renderer.image { _ in image.draw(in: CGRect(x: 0, y: 0, width: 32, height: 48)) }
-      // Keep the encoded image small enough for ActivityKit's 4 KB state limit.
-      guard let jpeg = thumbnail.jpegData(compressionQuality: 0.25), jpeg.count <= 1000 else { return }
-      if posterThumbnails.count >= 50 { posterThumbnails.removeAll() }
-      posterThumbnails[source] = jpeg
-      for record in records.values where record.poster == source { updateActivity(record) }
     }
   }
 
@@ -391,6 +393,14 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       return
     }
     Task { @MainActor in
+      if response.actionIdentifier == "cancel" {
+        var url = URLComponents()
+        url.scheme = "strmify"; url.host = "stream"; url.path = "/download-action"
+        url.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "action", value: "cancel")]
+        if let destination = url.url { await UIApplication.shared.open(destination) }
+        completionHandler()
+        return
+      }
       do { try await action(id: id, action: response.actionIdentifier) }
       catch { records[id]?.detail = "Action failed. Open Strmify to retry."; publish() }
       completionHandler()
@@ -427,6 +437,7 @@ extension DownloadCoordinator {
   }
   func becameActive() {
     restore()
+    observeDirectProgress()
     // Other notification integrations can replace the delegate after launch.
     let center = UNUserNotificationCenter.current()
     if center.delegate !== self {
@@ -451,10 +462,15 @@ extension DownloadCoordinator {
     records.values.contains { !$0.isDirect && $0.state == "downloading" }
   }
 
+  private var hasActiveDownloads: Bool {
+    records.values.contains { $0.state == "downloading" }
+  }
+
   private func beginContinuedProcessing() {
-    guard hasActiveTorrents, continuedIdentifier == nil, !attemptedContinuedProcessing,
+    guard hasActiveDownloads, continuedIdentifier == nil, !attemptedContinuedProcessing,
       UIApplication.shared.applicationState == .active else { return }
     attemptedContinuedProcessing = true
+    continuedDownloadIDs = Set(records.values.filter { $0.state == "downloading" }.map(\.id))
     #if compiler(>=6.2)
     if #available(iOS 26.0, *) {
       let identifier = "\(Bundle.main.bundleIdentifier ?? "com.vijayyuvi.strmify").torrent-downloads.\(UUID().uuidString)"
@@ -464,9 +480,10 @@ extension DownloadCoordinator {
         task.progress.totalUnitCount = 1000
         task.expirationHandler = { Task { @MainActor in await self.pauseForExpiration() } }
         self.startPolling()
+        self.updateContinuedProgress()
       }
       guard registered else { markForegroundOnly(); return }
-      let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Torrent downloads", subtitle: "Downloading selected files")
+      let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Downloads", subtitle: "Downloading selected files")
       request.strategy = .fail
       do { continuedIdentifier = identifier; try BGTaskScheduler.shared.submit(request) }
       catch { continuedIdentifier = nil; markForegroundOnly() }
@@ -507,12 +524,27 @@ extension DownloadCoordinator {
   }
 
   private func finishContinuedIfIdle() {
-    guard !hasActiveTorrents else { return }
+    guard !hasActiveDownloads else { return }
     continuedTask?.setTaskCompleted(success: true); continuedTask = nil
     if let identifier = continuedIdentifier { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
     continuedIdentifier = nil
+    continuedDownloadIDs.removeAll()
     if finiteTask != .invalid { UIApplication.shared.endBackgroundTask(finiteTask); finiteTask = .invalid }
     timer?.invalidate(); timer = nil
+  }
+
+  private func updateContinuedProgress() {
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask {
+      continuedDownloadIDs.formUnion(records.values.filter { $0.state == "downloading" }.map(\.id))
+      let downloads = records.values.filter { continuedDownloadIDs.contains($0.id) && ($0.state == "downloading" || $0.state == "completed") }
+      let total = downloads.reduce(0.0) { $0 + Double(max(0, $1.total)) }
+      let bytes = downloads.reduce(0.0) { $0 + Double(min(max(0, $1.bytes), max(0, $1.total))) }
+      task.progress.completedUnitCount = total > 0 ? min(1000, Int64(bytes / total * 1000)) : 0
+      task.updateTitle("Downloads", subtitle: total > 0
+        ? "\(Int(task.progress.fractionCompleted * 100))% downloaded" : "Downloading selected files")
+    }
+    #endif
   }
 
   private func startPolling() {
@@ -555,15 +587,7 @@ extension DownloadCoordinator {
         }
       }
     }
-    #if compiler(>=6.2)
-    if #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask {
-      let torrents = records.values.filter { !$0.isDirect && $0.state != "cancelled" }
-      let total = torrents.reduce(Int64(0)) { $0 + $1.total }
-      let bytes = torrents.reduce(Int64(0)) { $0 + $1.bytes }
-      task.progress.completedUnitCount = total > 0 ? min(1000, Int64(Double(bytes) / Double(total) * 1000)) : 0
-      task.updateTitle("Torrent downloads", subtitle: "\(Int(task.progress.fractionCompleted * 100))% downloaded")
-    }
-    #endif
+
     publish()
     beginContinuedProcessing()
     finishContinuedIfIdle()

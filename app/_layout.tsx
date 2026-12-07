@@ -149,6 +149,7 @@ function RootLayoutNav() {
                             contentStyle: { backgroundColor: colors.background },
                         }}
                     />
+                    <Stack.Screen name="settings/rqbit" options={{ ...screenOptions, title: 'rqbit', headerTitle: 'rqbit' }} />
                     <Stack.Screen name="settings/addons" options={{ ...screenOptions, title: 'Add-ons', headerTitle: 'Add-ons' }} />
                     <Stack.Screen name="settings/add" options={{ ...screenOptions, title: 'Add Add-on', headerTitle: 'Add Add-on' }} />
                     <Stack.Screen name="settings/opensubtitles" options={{ ...screenOptions, title: 'OpenSubtitles', headerTitle: 'OpenSubtitles' }} />

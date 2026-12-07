@@ -7,7 +7,7 @@ internal import StrmifyRqbit
 @available(iOS 17.0, *)
 struct PauseDownloadIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Pause download"
-  static var openAppWhenRun: Bool = true
+  static var openAppWhenRun: Bool = false
   @Parameter(title: "Download") var downloadID: String
   init() {}
   init(id: String) { downloadID = id }
@@ -22,8 +22,7 @@ struct PauseDownloadIntent: LiveActivityIntent {
 @available(iOS 17.0, *)
 struct ResumeDownloadIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Resume download"
-  // Continued-processing requests must be submitted from the foreground.
-  static var openAppWhenRun: Bool = true
+  static var openAppWhenRun: Bool = false
   @Parameter(title: "Download") var downloadID: String
   init() {}
   init(id: String) { downloadID = id }
@@ -38,7 +37,7 @@ struct ResumeDownloadIntent: LiveActivityIntent {
 @available(iOS 17.0, *)
 struct CancelDownloadIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Cancel download"
-  static var openAppWhenRun: Bool = true
+  static var openAppWhenRun: Bool = false
   @Parameter(title: "Download") var downloadID: String
   init() {}
   init(id: String) { downloadID = id }

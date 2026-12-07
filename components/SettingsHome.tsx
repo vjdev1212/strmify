@@ -8,6 +8,7 @@ import { isHapticsSupported } from '@/utils/platform';
 import { settingsIconColors } from '@/constants/theme';
 
 type SettingsRoute =
+  | '/settings/rqbit'
   | '/settings/addons'
   | '/settings/mediaplayer'
   | '/settings/appearance'
@@ -39,6 +40,7 @@ const settingsSections: {
   {
     title: 'Integrations',
     items: [
+      { title: 'rqbit', route: '/settings/rqbit', icon: 'magnet-outline', color: settingsIconColors.downloads },
       { title: 'Add-ons', route: '/settings/addons', icon: 'extension-puzzle-outline', color: settingsIconColors.addOns },
       { title: 'OpenSubtitles', route: '/settings/opensubtitles', icon: 'chatbox-ellipses-outline', color: settingsIconColors.subtitles },
     ],

@@ -11,10 +11,7 @@ struct StrmifyDownloadWidgets: WidgetBundle {
 struct StrmifyDownloadActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: DownloadActivityAttributes.self) { context in
-      DownloadActivityView(id: context.attributes.id, state: context.state, stale: context.isStale)
-        .padding(16)
-        .activityBackgroundTint(Color(uiColor: .secondarySystemBackground))
-        .activitySystemActionForegroundColor(Color(uiColor: .label))
+      DownloadLockScreenView(id: context.attributes.id, state: context.state, stale: context.isStale)
         .widgetURL(URL(string: "strmify://library?section=downloads"))
     } dynamicIsland: { context in
       DynamicIsland {
@@ -48,13 +45,31 @@ private func percentage(_ state: DownloadActivityAttributes.ContentState) -> Str
   return "\(min(100, max(0, Int(Double(state.bytes) / Double(state.total) * 100))))%"
 }
 
-private func byteCount(_ bytes: Int64) -> String {
-  ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+private struct DownloadLockScreenView: View {
+  @Environment(\.colorScheme) private var systemScheme
+  let id: String
+  let state: DownloadActivityAttributes.ContentState
+  let stale: Bool
+  private var scheme: ColorScheme {
+    state.appearance == "light" ? .light : state.appearance == "dark" ? .dark : systemScheme
+  }
+  var body: some View {
+    DownloadActivityView(id: id, state: state, stale: stale)
+      .padding(16)
+      .environment(\.colorScheme, scheme)
+      .activityBackgroundTint(scheme == .light ? Color(white: 0.96) : Color(white: 0.11))
+      .activitySystemActionForegroundColor(scheme == .light ? .black : .white)
+  }
 }
 
-private func transferRate(_ speed: Double?) -> String {
-  let value = speed ?? 0
-  return byteCount(value.isFinite ? Int64(min(Double(Int64.max / 2), max(0, value))) : 0) + "/s"
+private func formattedBytes(_ value: Int64) -> String {
+  ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
+}
+
+private func formattedSpeed(_ value: Double?) -> String {
+  let speed = value ?? 0
+  let bytes = speed.isFinite ? Int64(min(Double(Int64.max / 2), max(0, speed))) : 0
+  return "\(formattedBytes(bytes))/s"
 }
 
 private struct DownloadActivityView: View {
@@ -62,73 +77,49 @@ private struct DownloadActivityView: View {
   let state: DownloadActivityAttributes.ContentState
   let stale: Bool
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .center, spacing: 10) {
-        Group {
-          if let data = state.posterData, let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().scaledToFill()
-          } else {
-            Image(systemName: "film").frame(maxWidth: .infinity, maxHeight: .infinity)
-              .foregroundStyle(.secondary)
-              .background(Color(uiColor: .tertiarySystemFill))
-          }
-        }
-        .frame(width: 36, height: 54).clipShape(RoundedRectangle(cornerRadius: 6))
-        .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(state.title).font(.headline).lineLimit(2).privacySensitive()
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(state.title).font(.headline).lineLimit(1).privacySensitive()
           if let name = state.displayName, !name.isEmpty {
-            Text(name).font(.caption2).foregroundStyle(.secondary).lineLimit(2).privacySensitive()
+            Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      Text("\(byteCount(state.bytes)) / \(state.total > 0 ? byteCount(state.total) : "Unknown size")")
-        .font(.subheadline).monospacedDigit()
-        .accessibilityLabel("Downloaded \(byteCount(state.bytes)) of \(state.total > 0 ? byteCount(state.total) : "unknown size")")
-      if !stale && state.state == "downloading" {
-        HStack(spacing: 16) {
-          Label(transferRate(state.downloadSpeed), systemImage: "arrow.down")
-            .accessibilityLabel("Download speed \(transferRate(state.downloadSpeed))")
-          if let upload = state.uploadSpeed {
-            Label(transferRate(upload), systemImage: "arrow.up")
-              .accessibilityLabel("Upload speed \(transferRate(upload))")
-          }
-        }
-        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-      }
       if state.total > 0 {
-        ProgressView(value: min(Double(state.bytes), Double(state.total)), total: Double(state.total))
-          .tint(.blue)
-          .accessibilityLabel("Download progress")
-          .accessibilityValue(percentage(state))
+        HStack(spacing: 10) {
+          ProgressView(value: min(Double(state.bytes), Double(state.total)), total: Double(state.total))
+            .tint(.primary)
+            .accessibilityLabel("Download progress")
+            .accessibilityValue(percentage(state))
+          Text(percentage(state))
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .fixedSize().accessibilityHidden(true)
+        }
       } else {
         Text("Waiting for download size").font(.caption)
       }
-      Text(stale && state.state == "downloading" ? "Open Strmify for current progress" : state.detail)
-        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-      if state.state != "completed" && state.state != "cancelled" {
-        if #available(iOS 17.0, *) {
-          HStack(spacing: 12) {
-            if state.state == "downloading" {
-              Button(intent: PauseDownloadIntent(id: id)) {
-                Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity, minHeight: 44)
-              }.buttonStyle(.borderedProminent).tint(.blue)
-            } else {
-              Button(intent: ResumeDownloadIntent(id: id)) {
-                Label("Resume", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 44)
-              }.buttonStyle(.borderedProminent).tint(.blue)
-            }
-            Button(intent: CancelDownloadIntent(id: id)) {
-              Label("Cancel", systemImage: "xmark").frame(maxWidth: .infinity, minHeight: 44)
-            }.buttonStyle(.bordered).tint(Color.primary)
+      HStack(spacing: 8) {
+        Text("\(formattedBytes(state.bytes)) / \(state.total > 0 ? formattedBytes(state.total) : "Unknown size")")
+          .accessibilityLabel("\(formattedBytes(state.bytes)) downloaded of \(state.total > 0 ? formattedBytes(state.total) : "unknown size")")
+        Spacer(minLength: 0)
+        if !stale {
+          Label(formattedSpeed(state.state == "downloading" ? state.downloadSpeed : 0), systemImage: "arrow.down")
+            .accessibilityLabel("Download speed \(formattedSpeed(state.state == "downloading" ? state.downloadSpeed : 0))")
+          if let speed = state.uploadSpeed {
+            Label(formattedSpeed(state.state == "downloading" ? speed : 0), systemImage: "arrow.up")
+              .accessibilityLabel("Upload speed \(formattedSpeed(state.state == "downloading" ? speed : 0))")
           }
-          .font(.subheadline.weight(.semibold)).buttonBorderShape(.capsule)
-        } else {
-          Link("Manage download", destination: URL(string: "strmify://library?section=downloads")!)
         }
       }
+      .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+      .lineLimit(1).minimumScaleFactor(0.8)
+      Text(stale && state.state == "downloading" ? "Progress may be outdated" : state.detail)
+        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+
     }
     .foregroundStyle(.primary)
   }
+
 }

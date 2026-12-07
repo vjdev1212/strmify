@@ -117,6 +117,32 @@ export function pickTorrentFile(
 }
 
 class RqbitClient {
+  restart(): Promise<void> {
+    return this.serialize(async () => {
+      const native = requireOptionalNativeModule<NativeRqbit>('StrmifyRqbit');
+      if (!native) throw new Error('Torrent support requires a native Strmify build.');
+      const previous = this.starting;
+      // New requests wait for the replacement engine rather than using its old URL.
+      this.starting = (async () => {
+        await previous?.catch(() => {});
+        await native.stop();
+        if (Platform.OS === 'ios' && native.prepareDownloads) {
+          this.downloadDirectory = await native.prepareDownloads(this.temporaryHashes());
+        }
+        return native.start();
+      })().catch(() => {
+        this.starting = null;
+        throw new Error('Unable to restart the torrent engine. Try restarting Strmify.');
+      });
+      await this.starting;
+      // Reconnect native download controls to the engine's new local address.
+      const torrents = new Set((await this.listTorrents()).map(item => item.info_hash));
+      for (const record of getDownloadMetadata()) {
+        if (torrents.has(record.infoHash)) await this.registerBackgroundDownload(record);
+      }
+    });
+  }
+
   async registerBackgroundDownload(record: DownloadMetadata, started = false): Promise<void> {
     if (!iosDownloads) return;
     const base = await this.start();
