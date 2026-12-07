@@ -18,6 +18,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { settingsIconColors } from '@/constants/theme';
 
 type SettingsRoute =
+  | '/settings/rqbit'
   | '/settings/addons'
   | '/settings/mediaplayer'
   | '/settings/appearance'
@@ -49,6 +50,7 @@ const settingsSections: {
     {
       title: 'Integrations',
       items: [
+        { title: 'rqbit', route: '/settings/rqbit', icon: 'network', color: settingsIconColors.downloads },
         { title: 'Add-ons', route: '/settings/addons', icon: 'puzzlepiece.extension', color: settingsIconColors.addOns },
         { title: 'OpenSubtitles', route: '/settings/opensubtitles', icon: 'captions.bubble', color: settingsIconColors.subtitles },
       ],
