@@ -19,8 +19,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private var timer: Timer?
   private var polling = false
   private var notificationStates: [String: String] = [:]
-  private var posterThumbnails: [String: Data] = [:]
-  private var requestedPosters = Set<String>()
+  private var artwork: [String: Data] = [:]
+  private var artworkRequests = Set<String>()
   private var base: URL?
   private var continuedTask: BGTask?
   private var continuedIdentifier: String?
@@ -71,9 +71,9 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     center.delegate = self
     center.getNotificationCategories { categories in
       let controls = [
-        UNNotificationAction(identifier: "pause", title: "Pause", options: [.foreground]),
-        UNNotificationAction(identifier: "resume", title: "Resume", options: [.foreground]),
-        UNNotificationAction(identifier: "cancel", title: "Cancel download", options: [.destructive, .foreground])
+        UNNotificationAction(identifier: "pause", title: "Pause", options: []),
+        UNNotificationAction(identifier: "resume", title: "Resume", options: []),
+        UNNotificationAction(identifier: "cancel", title: "Cancel download", options: [.destructive])
       ]
       center.setNotificationCategories(categories.union([
         UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: controls, intentIdentifiers: [])
@@ -193,8 +193,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       if record.isDirect {
         try await startDirect(String(decoding: JSONEncoder().encode(record), as: UTF8.self))
       } else {
-        // A resume intent opens the app. Allow its JS startup to reconnect rqbit.
-        for _ in 0..<100 where base == nil || UIApplication.shared.applicationState != .active {
+        // Wait for engine registration without requiring foreground presentation.
+        for _ in 0..<100 where base == nil {
           try await Task.sleep(nanoseconds: 100_000_000)
         }
         try await torrentAction(record, verb: "start")
@@ -221,7 +221,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     }
     if action == "cancel" {
       // Cancel keeps torrent data; permanent deletion is available in the app.
-      records[id]?.state = record.isDirect ? "cancelled" : "paused"
+      records[id]?.state = "cancelled"
       records[id]?.resumeData = nil
       if record.isDirect { try? FileManager.default.removeItem(at: destination(record)) }
     }
@@ -314,12 +314,12 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
 
   private func updateActivity(_ record: DownloadRecord) {
     guard record.hash != nil || record.isDirect else { return }
-    loadPoster(record.poster)
-    let state = DownloadActivityAttributes.ContentState(title: record.title, state: record.state,
-      bytes: record.bytes, total: record.total, detail: record.detail,
+    loadArtwork(record.poster)
+    let state = DownloadActivityAttributes.ContentState(title: String(record.title.prefix(120)), state: record.state,
+      bytes: record.bytes, total: record.total, detail: String(record.detail.prefix(180)),
       downloadSpeed: record.state == "downloading" ? record.speed : 0,
       uploadSpeed: record.isDirect ? nil : (record.state == "downloading" ? record.uploadSpeed : 0),
-      posterData: record.poster.flatMap { posterThumbnails[$0] },
+      posterData: record.poster.flatMap { artwork[$0] },
       displayName: record.displayName.map { String($0.prefix(180)) })
     let content = ActivityContent(state: state, staleDate: record.state == "downloading" ? Date().addingTimeInterval(60) : nil)
     let existing = Activity<DownloadActivityAttributes>.activities.first { $0.attributes.id == record.id }
@@ -341,32 +341,28 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       let notification = UNMutableNotificationContent()
       notification.title = record.title
       notification.subtitle = String((record.displayName ?? "").prefix(180))
-      let downloaded = ByteCountFormatter.string(fromByteCount: record.bytes, countStyle: .file)
-      let total = record.total > 0 ? ByteCountFormatter.string(fromByteCount: record.total, countStyle: .file) : "Unknown size"
-      notification.body = "\(record.detail) · \(downloaded) / \(total)"
+      notification.body = record.detail
       notification.categoryIdentifier = "STRMIFY_DOWNLOAD"
       notification.userInfo = ["downloadId": record.id]
       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id, content: notification, trigger: nil))
     }
   }
 
-  private func loadPoster(_ source: String?) {
-    guard let source, !requestedPosters.contains(source),
+  private func loadArtwork(_ source: String?) {
+    guard let source, !artworkRequests.contains(source), artworkRequests.count < 100,
       let url = URL(string: source), url.scheme == "https" else { return }
-    requestedPosters.insert(source)
+    artworkRequests.insert(source)
     Task { @MainActor in
       var request = URLRequest(url: url)
       request.timeoutInterval = 15
-      guard let (data, response) = try? await URLSession.shared.data(for: request),
-        let response = response as? HTTPURLResponse, response.statusCode == 200,
-        let image = UIImage(data: data) else { return }
-      let format = UIGraphicsImageRendererFormat(); format.scale = 1
-      let renderer = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 48), format: format)
-      let thumbnail = renderer.image { _ in image.draw(in: CGRect(x: 0, y: 0, width: 32, height: 48)) }
-      // Keep the encoded image small enough for ActivityKit's 4 KB state limit.
-      guard let jpeg = thumbnail.jpegData(compressionQuality: 0.25), jpeg.count <= 1000 else { return }
-      if posterThumbnails.count >= 50 { posterThumbnails.removeAll() }
-      posterThumbnails[source] = jpeg
+      guard let (file, response) = try? await URLSession.shared.download(for: request) else { return }
+      defer { try? FileManager.default.removeItem(at: file) }
+      guard (response as? HTTPURLResponse)?.statusCode == 200,
+        let image = UIImage(contentsOfFile: file.path),
+        let thumbnail = await image.byPreparingThumbnail(ofSize: CGSize(width: 48, height: 60)),
+        let data = thumbnail.jpegData(compressionQuality: 0.2), data.count <= 1000 else { return }
+      // Bound artwork size to leave room for text within ActivityKit's 4 KB payload.
+      artwork[source] = data
       for record in records.values where record.poster == source { updateActivity(record) }
     }
   }
