@@ -4,7 +4,7 @@ import type { ScrollViewInstance } from 'react-native';
 import { Share } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { MenuView } from '@expo/ui/community/menu';
+import { MenuView, type MenuComponentRef } from '@expo/ui/community/menu';
 import * as Clipboard from 'expo-clipboard';
 import { NativeButton } from '@vjdev1212/media-ui-kit';
 import { ActivityIndicator, StatusBar, Text, View } from '@vjdev1212/media-ui-kit';
@@ -99,6 +99,7 @@ const StreamItem = React.memo(({
     onDownload: (stream: Stream) => void;
     downloadBusy: boolean;
 }) => {
+    const rowMenuRef = useRef<MenuComponentRef>(null);
     const { name, title, description } = item;
     const quality = extractQuality(name, title);
     const size = extractSize(description || title || '');
@@ -118,6 +119,13 @@ const StreamItem = React.memo(({
         ...(hash || url ? [{ id: 'copy', title: hash ? 'Copy Hash' : 'Copy Url', image: 'doc.on.doc' as const, imageColor: settingsIconColors.configure }] : []),
         ...(isUrlOnly ? [{ id: 'share', title: 'Share', image: 'square.and.arrow.up' as const, imageColor: settingsIconColors.share }] : []),
     ];
+    const handleMenuAction = ({ nativeEvent }: { nativeEvent: { event: string } }) => {
+        if (nativeEvent.event === 'open') onOpen();
+        if (nativeEvent.event === 'start-over') onOpen(true);
+        if (nativeEvent.event === 'copy') onCopy(item);
+        if (nativeEvent.event === 'share') onShare(item);
+        if (nativeEvent.event === 'download') onDownload(item);
+    };
     return (
         <RNView
             style={[
@@ -125,7 +133,18 @@ const StreamItem = React.memo(({
                 { width: cardWidth },
             ]}
         >
+            <MenuView
+                ref={rowMenuRef}
+                title="Stream Actions"
+                actions={actions}
+                shouldOpenOnLongPress
+                onPressAction={handleMenuAction}
+            >
             <Pressable
+                onLongPress={() => {
+                    triggerActionHaptic();
+                    if (Platform.OS === 'android') rowMenuRef.current?.show();
+                }}
                 onPress={() => onOpen()}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${name}`}
@@ -162,16 +181,11 @@ const StreamItem = React.memo(({
                     </RNView>
                 </RNView>
             </Pressable>
+            </MenuView>
             <MenuView
                 title="Stream Actions"
                 actions={actions}
-                onPressAction={({ nativeEvent }) => {
-                    if (nativeEvent.event === 'open') onOpen();
-                    if (nativeEvent.event === 'start-over') onOpen(true);
-                    if (nativeEvent.event === 'copy') onCopy(item);
-                    if (nativeEvent.event === 'share') onShare(item);
-                    if (nativeEvent.event === 'download') onDownload(item);
-                }}
+                onPressAction={handleMenuAction}
                 style={styles.actionMenu}
             >
                 <Pressable
