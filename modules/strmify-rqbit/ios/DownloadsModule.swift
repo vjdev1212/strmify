@@ -15,12 +15,12 @@ public final class DownloadsModule: Module {
         }
       }
     }
-    Function("list") { () throws -> String in
+    AsyncFunction("list") { () throws -> String in
       try DownloadCoordinator.shared.snapshot()
     }.runOnQueue(.main)
     AsyncFunction("startDirect") { (payload: String) async throws in
       try await DownloadCoordinator.shared.startDirect(payload)
-    }.runOnQueue(.main)
+    }
     AsyncFunction("beginPreparation") { (id: String, title: String) in
       DownloadCoordinator.shared.beginPreparation(id: id, title: title)
     }.runOnQueue(.main)
@@ -35,10 +35,10 @@ public final class DownloadsModule: Module {
     }.runOnQueue(.main)
     AsyncFunction("action") { (id: String, action: String) async throws in
       try await DownloadActions.perform(id: id, action: action)
-    }.runOnQueue(.main)
+    }
     AsyncFunction("authorizeNotifications") { () async throws -> Bool in
       try await DownloadCoordinator.authorizeNotifications()
-    }.runOnQueue(.main)
+    }
     // Transfers belong to the application, not to a React/Expo runtime instance.
   }
 }
