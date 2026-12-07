@@ -1,4 +1,5 @@
 import { Appearance } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 
 export type UserInterfaceStyle = 'automatic' | 'light' | 'dark';
@@ -13,6 +14,8 @@ export function getUserInterfaceStyle(): UserInterfaceStyle {
 
 export function applyUserInterfaceStyle(style: UserInterfaceStyle): void {
   Appearance.setColorScheme(style === 'automatic' ? 'auto' : style);
+  const downloads = requireOptionalNativeModule<{ setAppearance?: (style: string) => Promise<void> }>('StrmifyDownloads');
+  void downloads?.setAppearance?.(style).catch(() => {});
 }
 
 export function setUserInterfaceStyle(style: UserInterfaceStyle): void {

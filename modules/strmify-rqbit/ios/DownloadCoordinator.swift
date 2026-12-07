@@ -20,6 +20,11 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private var directProgressTimer: Timer?
   private var polling = false
   private var notificationStates: [String: String] = [:]
+  func setAppearance(_ style: String) {
+    guard ["automatic", "light", "dark"].contains(style) else { return }
+    UserDefaults.standard.set(style, forKey: "downloadActivityAppearance")
+    publish()
+  }
   private var base: URL?
   private var continuedTask: BGTask?
   private var continuedIdentifier: String?
@@ -334,7 +339,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       bytes: record.bytes, total: record.total, detail: String(record.detail.prefix(180)),
       downloadSpeed: record.state == "downloading" ? record.speed : 0,
       uploadSpeed: record.isDirect ? nil : (record.state == "downloading" ? record.uploadSpeed : 0),
-      displayName: record.displayName.map { String($0.prefix(180)) })
+      displayName: record.displayName.map { String($0.prefix(180)) },
+      appearance: UserDefaults.standard.string(forKey: "downloadActivityAppearance"))
     let content = ActivityContent(state: state, staleDate: record.state == "downloading" ? Date().addingTimeInterval(60) : nil)
     let existing = Activity<DownloadActivityAttributes>.activities.first { $0.attributes.id == record.id }
     let ended = record.state == "completed" || record.state == "cancelled"
