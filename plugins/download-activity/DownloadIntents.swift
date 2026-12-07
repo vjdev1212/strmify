@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 #if !STRMIFY_WIDGET
-import StrmifyRqbit
+internal import StrmifyRqbit
 #endif
 
 @available(iOS 17.0, *)
