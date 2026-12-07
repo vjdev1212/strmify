@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 import { rqbitClient, torrentInfoHash } from '@/clients/rqbit';
-import { saveDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
+import { getDownloadMetadata, saveDownloadMetadata, type DownloadMetadata } from '@/utils/DownloadMetadata';
+import { authorizeDownloadControls, iosDownloads } from '@/clients/iosDownloads';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 
 type Input = Omit<DownloadMetadata, 'infoHash' | 'fileIdx' | 'length'> & { source: string; fileIdx?: number };
@@ -34,6 +35,7 @@ class TorrentDownloads {
   }
 
   enqueue(input: Input): void {
+    authorizeDownloadControls();
     const records = this.list();
     const key = torrentInfoHash(input.source) ?? input.source;
     const existing = records.find(item => (torrentInfoHash(item.source) ?? item.source) === key &&
@@ -57,6 +59,11 @@ class TorrentDownloads {
   }
 
   start(): () => void {
+    if (iosDownloads) {
+      void (async () => {
+        for (const record of getDownloadMetadata()) await rqbitClient.registerBackgroundDownload(record);
+      })().catch(() => {});
+    }
     this.save(this.list().map(item => item.state === 'error' ? item : { ...item, state: 'queued' }));
     void this.process();
     const subscription = AppState.addEventListener('change', state => {
@@ -69,15 +76,20 @@ class TorrentDownloads {
     if (this.running || AppState.currentState !== 'active') return;
     this.running = true;
     try {
-      while (AppState.currentState === 'active') {
+      while (AppState.currentState === 'active' || iosDownloads) {
         const item = this.list().find(record => record.state === 'queued');
         if (!item) break;
         this.save(this.list().map(record => record.id === item.id ? { ...record, state: 'resolving' } : record));
         const controller = new AbortController();
+        const expiration = iosDownloads?.addListener('onPreparationExpired', event => {
+          if (event.id === `pending:${item.id}`) controller.abort();
+        });
         this.current = { id: item.id, controller };
         try {
+          await iosDownloads?.beginPreparation(`pending:${item.id}`, item.title);
           const number = (value?: string) => value && Number.isInteger(Number(value)) ? Number(value) : undefined;
           const prepared = await rqbitClient.prepareTorrent(item.source, item.fileIdx, number(item.season), number(item.episode), undefined, false, () => {
+            if (controller.signal.aborted) throw new Error('Background download preparation stopped');
             if (!this.list().some(record => record.id === item.id)) throw new Error('Download cancelled');
             this.save(this.list().map(record => record.id === item.id ? { ...record, state: 'configuring' } : record));
           }, controller.signal);
@@ -86,10 +98,18 @@ class TorrentDownloads {
             tmdbid: item.tmdbid, season: item.season, episode: item.episode,
             infoHash: prepared.infoHash, fileIdx: prepared.fileIdx, length: prepared.fileLength,
           });
+          await rqbitClient.registerBackgroundDownload({
+            title: item.title, poster: item.poster, type: item.type, infoHash: prepared.infoHash,
+            fileIdx: prepared.fileIdx, length: prepared.fileLength,
+          }, true);
           this.save(this.list().filter(record => record.id !== item.id));
         } catch {
           this.save(this.list().map(record => record.id === item.id ? { ...record, state: 'error' } : record));
-        } finally { this.current = undefined; }
+        } finally {
+          expiration?.remove();
+          await iosDownloads?.endPreparation(`pending:${item.id}`).catch(() => {});
+          this.current = undefined;
+        }
       }
     } finally { this.running = false; }
   }

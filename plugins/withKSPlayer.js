@@ -151,8 +151,11 @@ const withKSPlayerBuildSettings = (config) => {
     const bridgeHeaderPath = `${projectName}/KSPlayer-Bridging-Header.h`;
 
     const configurations = project.pbxXCBuildConfigurationSection();
-    for (const key in configurations) {
-      const cfg = configurations[key];
+    const appTarget = project.getFirstTarget().firstTarget;
+    const appConfigurations = project.pbxXCConfigurationList()[appTarget.buildConfigurationList];
+    // The player bridge belongs to the app, never to widget extensions.
+    for (const entry of appConfigurations.buildConfigurations) {
+      const cfg = configurations[entry.value];
       if (cfg && cfg.buildSettings) {
         const s = cfg.buildSettings;
         if (s.PRODUCT_BUNDLE_IDENTIFIER !== undefined || s.PRODUCT_NAME !== undefined) {

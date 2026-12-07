@@ -1,5 +1,5 @@
 {
   "platforms": ["apple", "android"],
-  "apple": { "modules": ["RqbitModule"] },
+  "apple": { "modules": ["RqbitModule", "DownloadsModule"], "appDelegateSubscribers": ["DownloadsAppDelegateSubscriber"] },
   "android": { "modules": ["expo.modules.strmifyrqbit.RqbitModule"] }
 }

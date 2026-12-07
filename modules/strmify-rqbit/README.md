@@ -8,15 +8,58 @@ from backup) and noBackupFilesDir/StrmifyRqbit on Android. Android downloads are
 persistent app-private files excluded from Android Auto Backup, not cache files.
 The engine belongs to the app's Expo runtime, not an individual screen:
 navigation and screen unmounts must not
-call `stop`. Explicit stop or Expo module destruction stops the runtime.
+call `stop`. Explicit stop stops the runtime. Android module destruction also
+stops it; iOS module destruction does not interrupt native background downloads.
 
-This first implementation supports foreground use only. It has no Android
-background service or iOS background execution entitlement. There is no
-stop-on-background hook, but the operating system may suspend networking and
-playback when the app enters the background. The app's UI must describe downloads
-and streaming as foreground-only; background playback is not guaranteed.
+Android remains foreground-only (no download foreground service). On iOS,
+`StrmifyDownloads` owns direct-file background URL sessions, durable progress and
+resume data, and native notification/Live Activity actions. Torrent transfers and
+metadata preparation use `BGContinuedProcessingTask` on iOS 26 with Xcode 26 or
+newer. These tasks are system-controlled, not an unlimited execution entitlement.
+On earlier iOS releases, or when admission fails, a finite background finishing
+window is used; expiration pauses torrents and reports the reason. Force-quitting
+the app stops background work. Downloads and background playback are separate.
 Persistent downloads remain available after stop/start. On return to the
 foreground, callers may call `start` again to obtain the active service URL.
+
+## iOS download controls and verification
+
+The `withDownloadActivity` config plugin creates and embeds a WidgetKit extension,
+compiles Live Activity intents into both targets, enables Live Activities and
+background processing, and declares the extension to EAS for provisioning.
+A **new native build** is required; an OTA JavaScript update is insufficient.
+No push server, Firebase credentials, App Group, or background-audio workaround
+is used. The extension receives progress, not stream URLs or request headers.
+
+- Direct downloads survive normal backgrounding through a background URL session;
+  native delegate callbacks persist completion even without a JS runtime.
+- iOS 17+ Lock Screen and expanded Dynamic Island activities offer pause, resume,
+  and cancel. iOS 16.4 activities link to the app; notification actions remain
+  available. Compact/minimal activities show progress, with controls on expansion.
+- Notification permission is requested on the first download action. Denial does
+  not prevent downloading. Live Activities have an independent system setting.
+- Resume opens the app so a new torrent processing request can originate in the
+  foreground. Pause/cancel execute natively. Cancelling a torrent stops transfer
+  but preserves its files; delete them in Library. Torrent pause affects all
+  selected episodes sharing that torrent.
+- UI progress is refreshed from native storage while foregrounded. Direct-file
+  metadata and existing Library records/IDs remain backward compatible.
+
+Physical-device checks (not executable on Windows):
+
+1. Build/prebuild on macOS with Xcode 26+, verify both app and extension are signed
+   under the same team and carry matching version/build numbers.
+2. Start a large direct HTTP(S) download, background/lock for several minutes,
+   then return and verify bytes and completed-file playback. Repeat with request
+   headers, interrupted Wi-Fi, pause/resume, cancellation and app relaunch.
+3. Download a movie and a selected season-pack episode on iOS 26. Confirm progress
+   continues with the screen locked, and other episodes are not selected.
+4. Pause/resume/cancel from a notification and the expanded Dynamic Island;
+   confirm Library state agrees. Test a device without Dynamic Island as well.
+5. Cancel the system continued-processing task, deny notification permission,
+   disable Live Activities, and test an older iOS device. Verify safe pausing,
+   actionable status, and no claimed unlimited background torrent execution.
+6. Delete a torrent in Library and confirm its activity ends and cannot resume it.
 
 The embedded Rust crate in [rust](./rust) is part of this module and provides:
 

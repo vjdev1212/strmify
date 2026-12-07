@@ -51,9 +51,7 @@ public final class RqbitModule: Module {
 
     AsyncFunction("stop") { strmify_rqbit_stop() }.runOnQueue(rqbitQueue)
 
-    OnDestroy {
-      rqbitQueue.async { strmify_rqbit_stop() }
-    }
+    // iOS downloads outlive the JS runtime. Only explicit stop tears down rqbit.
   }
 }
 

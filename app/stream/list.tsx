@@ -228,13 +228,16 @@ const StreamListScreen = () => {
             };
             if (!source) {
                 await directDownloads.start({ ...media, url: stream.url!, headers: stream.behaviorHints?.proxyHeaders?.request });
-                if (mounted.current) showAlert('Download added', 'Find it in Library → Downloads. Keep Strmify open while downloading.');
+                if (mounted.current) showAlert('Download added', 'Find it in Library → Downloads. Keep Strmify open while downloading.', [
+                    { text: 'OK' },
+                    { text: 'Go to Downloads', onPress: () => router.navigate({ pathname: '/(tabs)/library', params: { section: 'downloads' } }) },
+                ]);
                 return;
             }
             torrentDownloads.enqueue({ ...media, source, fileIdx: stream.fileIdx });
             if (mounted.current) showAlert('Download', 'Torrent added to downloads.', [
                 { text: 'OK' },
-                { text: 'Goto Downloads', onPress: () => router.navigate({ pathname: '/(tabs)/library', params: { section: 'downloads' } }) },
+                { text: 'Go to Downloads', onPress: () => router.navigate({ pathname: '/(tabs)/library', params: { section: 'downloads' } }) },
             ]);
         } catch (error) {
             if (mounted.current) showAlert('Download failed', error instanceof Error ? error.message : 'Unable to start this download. Please retry.');

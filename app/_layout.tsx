@@ -1,4 +1,5 @@
 import { torrentDownloads } from '@/clients/torrentDownloads';
+import { observeNativeDownloads } from '@/clients/iosDownloads';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname } from 'expo-router';
@@ -25,6 +26,7 @@ export const unstable_settings = {
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+    useEffect(() => observeNativeDownloads(), []);
     useEffect(() => torrentDownloads.start(), []);
     const [loaded, error] = useFonts({
         SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
