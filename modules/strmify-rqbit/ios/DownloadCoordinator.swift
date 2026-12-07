@@ -27,6 +27,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   }
   private var base: URL?
   private var continuedTask: BGTask?
+  private var continuedDownloadIDs = Set<String>()
   private var continuedIdentifier: String?
   private var attemptedContinuedProcessing = false
   private var finiteTask: UIBackgroundTaskIdentifier = .invalid
@@ -161,6 +162,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     }
     task.resume()
     observeDirectProgress()
+    beginContinuedProcessing()
     publish()
   }
 
@@ -331,6 +333,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     do { try persist() } catch { restoreFailure = error }
     onDownloadsChanged?()
     for record in records.values { updateActivity(record) }
+    updateContinuedProgress()
+    finishContinuedIfIdle()
   }
 
   private func updateActivity(_ record: DownloadRecord) {
@@ -458,10 +462,15 @@ extension DownloadCoordinator {
     records.values.contains { !$0.isDirect && $0.state == "downloading" }
   }
 
+  private var hasActiveDownloads: Bool {
+    records.values.contains { $0.state == "downloading" }
+  }
+
   private func beginContinuedProcessing() {
-    guard hasActiveTorrents, continuedIdentifier == nil, !attemptedContinuedProcessing,
+    guard hasActiveDownloads, continuedIdentifier == nil, !attemptedContinuedProcessing,
       UIApplication.shared.applicationState == .active else { return }
     attemptedContinuedProcessing = true
+    continuedDownloadIDs = Set(records.values.filter { $0.state == "downloading" }.map(\.id))
     #if compiler(>=6.2)
     if #available(iOS 26.0, *) {
       let identifier = "\(Bundle.main.bundleIdentifier ?? "com.vijayyuvi.strmify").torrent-downloads.\(UUID().uuidString)"
@@ -471,9 +480,10 @@ extension DownloadCoordinator {
         task.progress.totalUnitCount = 1000
         task.expirationHandler = { Task { @MainActor in await self.pauseForExpiration() } }
         self.startPolling()
+        self.updateContinuedProgress()
       }
       guard registered else { markForegroundOnly(); return }
-      let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Torrent downloads", subtitle: "Downloading selected files")
+      let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Downloads", subtitle: "Downloading selected files")
       request.strategy = .fail
       do { continuedIdentifier = identifier; try BGTaskScheduler.shared.submit(request) }
       catch { continuedIdentifier = nil; markForegroundOnly() }
@@ -514,12 +524,27 @@ extension DownloadCoordinator {
   }
 
   private func finishContinuedIfIdle() {
-    guard !hasActiveTorrents else { return }
+    guard !hasActiveDownloads else { return }
     continuedTask?.setTaskCompleted(success: true); continuedTask = nil
     if let identifier = continuedIdentifier { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
     continuedIdentifier = nil
+    continuedDownloadIDs.removeAll()
     if finiteTask != .invalid { UIApplication.shared.endBackgroundTask(finiteTask); finiteTask = .invalid }
     timer?.invalidate(); timer = nil
+  }
+
+  private func updateContinuedProgress() {
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask {
+      continuedDownloadIDs.formUnion(records.values.filter { $0.state == "downloading" }.map(\.id))
+      let downloads = records.values.filter { continuedDownloadIDs.contains($0.id) && ($0.state == "downloading" || $0.state == "completed") }
+      let total = downloads.reduce(0.0) { $0 + Double(max(0, $1.total)) }
+      let bytes = downloads.reduce(0.0) { $0 + Double(min(max(0, $1.bytes), max(0, $1.total))) }
+      task.progress.completedUnitCount = total > 0 ? min(1000, Int64(bytes / total * 1000)) : 0
+      task.updateTitle("Downloads", subtitle: total > 0
+        ? "\(Int(task.progress.fractionCompleted * 100))% downloaded" : "Downloading selected files")
+    }
+    #endif
   }
 
   private func startPolling() {
@@ -562,15 +587,7 @@ extension DownloadCoordinator {
         }
       }
     }
-    #if compiler(>=6.2)
-    if #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask {
-      let torrents = records.values.filter { !$0.isDirect && $0.state != "cancelled" }
-      let total = torrents.reduce(Int64(0)) { $0 + $1.total }
-      let bytes = torrents.reduce(Int64(0)) { $0 + $1.bytes }
-      task.progress.completedUnitCount = total > 0 ? min(1000, Int64(Double(bytes) / Double(total) * 1000)) : 0
-      task.updateTitle("Torrent downloads", subtitle: "\(Int(task.progress.fractionCompleted * 100))% downloaded")
-    }
-    #endif
+
     publish()
     beginContinuedProcessing()
     finishContinuedIfIdle()
