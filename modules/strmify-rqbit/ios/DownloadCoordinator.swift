@@ -19,8 +19,6 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private var timer: Timer?
   private var polling = false
   private var notificationStates: [String: String] = [:]
-  private var artwork: [String: Data] = [:]
-  private var artworkRequests = Set<String>()
   private var base: URL?
   private var continuedTask: BGTask?
   private var continuedIdentifier: String?
@@ -73,9 +71,9 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       let controls = [
         UNNotificationAction(identifier: "pause", title: "Pause", options: []),
         UNNotificationAction(identifier: "resume", title: "Resume", options: []),
-        UNNotificationAction(identifier: "cancel", title: "Cancel download", options: [.destructive])
+        UNNotificationAction(identifier: "cancel", title: "Cancel", options: [.foreground])
       ]
-      center.setNotificationCategories(categories.union([
+      center.setNotificationCategories(Set(categories.filter { $0.identifier != "STRMIFY_DOWNLOAD" }).union([
         UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: controls, intentIdentifiers: [])
       ]))
     }
@@ -314,12 +312,10 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
 
   private func updateActivity(_ record: DownloadRecord) {
     guard record.hash != nil || record.isDirect else { return }
-    loadArtwork(record.poster)
     let state = DownloadActivityAttributes.ContentState(title: String(record.title.prefix(120)), state: record.state,
       bytes: record.bytes, total: record.total, detail: String(record.detail.prefix(180)),
       downloadSpeed: record.state == "downloading" ? record.speed : 0,
       uploadSpeed: record.isDirect ? nil : (record.state == "downloading" ? record.uploadSpeed : 0),
-      posterData: record.poster.flatMap { artwork[$0] },
       displayName: record.displayName.map { String($0.prefix(180)) })
     let content = ActivityContent(state: state, staleDate: record.state == "downloading" ? Date().addingTimeInterval(60) : nil)
     let existing = Activity<DownloadActivityAttributes>.activities.first { $0.attributes.id == record.id }
@@ -348,25 +344,6 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     }
   }
 
-  private func loadArtwork(_ source: String?) {
-    guard let source, !artworkRequests.contains(source), artworkRequests.count < 100,
-      let url = URL(string: source), url.scheme == "https" else { return }
-    artworkRequests.insert(source)
-    Task { @MainActor in
-      var request = URLRequest(url: url)
-      request.timeoutInterval = 15
-      guard let (file, response) = try? await URLSession.shared.download(for: request) else { return }
-      defer { try? FileManager.default.removeItem(at: file) }
-      guard (response as? HTTPURLResponse)?.statusCode == 200,
-        let image = UIImage(contentsOfFile: file.path),
-        let thumbnail = await image.byPreparingThumbnail(ofSize: CGSize(width: 48, height: 60)),
-        let data = thumbnail.jpegData(compressionQuality: 0.2), data.count <= 1000 else { return }
-      // Bound artwork size to leave room for text within ActivityKit's 4 KB payload.
-      artwork[source] = data
-      for record in records.values where record.poster == source { updateActivity(record) }
-    }
-  }
-
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
@@ -387,6 +364,14 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       return
     }
     Task { @MainActor in
+      if response.actionIdentifier == "cancel" {
+        var url = URLComponents()
+        url.scheme = "strmify"; url.host = "stream"; url.path = "/download-action"
+        url.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "action", value: "cancel")]
+        if let destination = url.url { await UIApplication.shared.open(destination) }
+        completionHandler()
+        return
+      }
       do { try await action(id: id, action: response.actionIdentifier) }
       catch { records[id]?.detail = "Action failed. Open Strmify to retry."; publish() }
       completionHandler()

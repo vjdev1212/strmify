@@ -55,12 +55,6 @@ private struct DownloadActivityView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 12) {
-        if let data = state.posterData, let image = UIImage(data: data) {
-          Image(uiImage: image).resizable().scaledToFill()
-            .frame(width: 48, height: 60)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .accessibilityHidden(true)
-        }
         VStack(alignment: .leading, spacing: 4) {
           Text(state.title).font(.headline).lineLimit(1).privacySensitive()
           if let name = state.displayName, !name.isEmpty {
@@ -70,10 +64,15 @@ private struct DownloadActivityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       }
       if state.total > 0 {
-        ProgressView(value: min(Double(state.bytes), Double(state.total)), total: Double(state.total))
-          .tint(.primary)
-          .accessibilityLabel("Download progress")
-          .accessibilityValue(percentage(state))
+        HStack(spacing: 10) {
+          ProgressView(value: min(Double(state.bytes), Double(state.total)), total: Double(state.total))
+            .tint(.primary)
+            .accessibilityLabel("Download progress")
+            .accessibilityValue(percentage(state))
+          Text(percentage(state))
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .fixedSize().accessibilityHidden(true)
+        }
       } else {
         Text("Waiting for download size").font(.caption)
       }
@@ -81,19 +80,19 @@ private struct DownloadActivityView: View {
         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
       if state.state != "completed" && state.state != "cancelled" {
         if #available(iOS 17.0, *) {
-          HStack(spacing: 28) {
+          HStack(spacing: 16) {
             Spacer(minLength: 0)
             if state.state == "downloading" {
               Button(intent: PauseDownloadIntent(id: id)) {
-                actionIcon("pause.fill", label: "Pause download")
+                actionLabel("Pause", symbol: "pause.fill")
               }
             } else {
               Button(intent: ResumeDownloadIntent(id: id)) {
-                actionIcon("play.fill", label: "Resume download")
+                actionLabel("Resume", symbol: "play.fill")
               }
             }
-            Button(intent: CancelDownloadIntent(id: id)) {
-              actionIcon("xmark", label: "Cancel download")
+            Link(destination: cancelURL) {
+              actionLabel("Cancel", symbol: "xmark")
             }
             Spacer(minLength: 0)
           }
@@ -104,10 +103,18 @@ private struct DownloadActivityView: View {
     .foregroundStyle(.primary)
   }
 
-  private func actionIcon(_ symbol: String, label: String) -> some View {
-    Image(systemName: symbol)
-      .font(.title2.weight(.semibold))
-      .frame(width: 44, height: 44)
-      .accessibilityLabel(label)
+  private var cancelURL: URL {
+    var url = URLComponents()
+    url.scheme = "strmify"; url.host = "stream"; url.path = "/download-action"
+    url.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "action", value: "cancel")]
+    return url.url!
+  }
+
+  private func actionLabel(_ title: String, symbol: String) -> some View {
+    Label(title, systemImage: symbol)
+      .font(.subheadline.weight(.semibold))
+      .padding(.horizontal, 12)
+      .frame(minHeight: 44)
+      .background(Color.primary.opacity(0.08), in: Capsule())
   }
 }

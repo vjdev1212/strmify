@@ -19,6 +19,14 @@ export default function DownloadActionScreen() {
           (action !== 'pause' && action !== 'resume' && action !== 'cancel')) {
           throw new Error('This download action is unavailable.');
         }
+        if (action === 'cancel') {
+          const confirmed = await new Promise<boolean>(resolve => showAlert('Cancel download?',
+            'Stops this download. Torrent files are kept; partial direct-download files are removed.', [
+              { text: 'Keep downloading', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Cancel download', style: 'destructive', onPress: () => resolve(true) },
+            ]));
+          if (!confirmed) return;
+        }
         await iosDownloads.action(id, action);
       } catch {
         showAlert('Download action failed', 'Open the download menu in Library to retry.');
