@@ -17,6 +17,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
   private var readyWaiters: [CheckedContinuation<Void, Never>] = []
   private var restoreFailure: Error?
   private var timer: Timer?
+  private var directProgressTimer: Timer?
   private var polling = false
   private var notificationStates: [String: String] = [:]
   private var base: URL?
@@ -68,13 +69,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     previousNotificationDelegate = center.delegate
     center.delegate = self
     center.getNotificationCategories { categories in
-      let controls = [
-        UNNotificationAction(identifier: "pause", title: "Pause", options: []),
-        UNNotificationAction(identifier: "resume", title: "Resume", options: []),
-        UNNotificationAction(identifier: "cancel", title: "Cancel", options: [.foreground])
-      ]
       center.setNotificationCategories(Set(categories.filter { $0.identifier != "STRMIFY_DOWNLOAD" }).union([
-        UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: controls, intentIdentifiers: [])
+        UNNotificationCategory(identifier: "STRMIFY_DOWNLOAD", actions: [], intentIdentifiers: [])
       ]))
     }
     session.getAllTasks { allTasks in
@@ -159,7 +155,28 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       throw DownloadFailure.unavailable
     }
     task.resume()
+    observeDirectProgress()
     publish()
+  }
+
+  private func observeDirectProgress() {
+    guard directProgressTimer == nil else { return }
+    directProgressTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      guard !self.tasks.isEmpty else {
+        self.directProgressTimer?.invalidate(); self.directProgressTimer = nil
+        return
+      }
+      for (id, task) in self.tasks where !self.changing.contains(id) {
+        guard self.records[id]?.state == "downloading" else { continue }
+        let received = max(self.records[id]?.bytes ?? 0, task.countOfBytesReceived)
+        self.records[id]?.bytes = received
+        if task.countOfBytesExpectedToReceive > 0 {
+          self.records[id]?.total = task.countOfBytesExpectedToReceive
+        }
+      }
+      self.publish()
+    }
   }
 
   func registerTorrent(_ payload: String) throws {
@@ -259,7 +276,8 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     guard let id = downloadTask.taskDescription, !changing.contains(id), records[id] != nil else { return }
     let now = Date()
     let previous = lastProgress[id] ?? (now, totalBytesWritten)
-    records[id]?.bytes = totalBytesWritten; records[id]?.total = max(0, totalBytesExpectedToWrite)
+    records[id]?.bytes = totalBytesWritten
+    if totalBytesExpectedToWrite > 0 { records[id]?.total = totalBytesExpectedToWrite }
     if now.timeIntervalSince(previous.0) >= 1 {
       records[id]?.speed = Double(max(0, totalBytesWritten - previous.1)) / now.timeIntervalSince(previous.0)
       lastProgress[id] = (now, totalBytesWritten); publish()
@@ -331,13 +349,14 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       _ = try? Activity.request(attributes: DownloadActivityAttributes(id: record.id), content: content, pushType: nil)
     }
     // A normal notification is a fallback for people who disable Live Activities.
-    let notificationState = "\(record.state):\(record.detail)"
+    let progressPercent = record.total > 0 ? Int(min(100, max(0, Double(record.bytes) / Double(record.total) * 100))) : nil
+    let notificationState = "\(record.state):\(record.detail):\(progressPercent ?? -1)"
     if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != notificationState {
       notificationStates[record.id] = notificationState
       let notification = UNMutableNotificationContent()
       notification.title = record.title
       notification.subtitle = String((record.displayName ?? "").prefix(180))
-      notification.body = record.detail
+      notification.body = progressPercent.map { "\(record.detail) · \($0)%" } ?? record.detail
       notification.categoryIdentifier = "STRMIFY_DOWNLOAD"
       notification.userInfo = ["downloadId": record.id]
       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id, content: notification, trigger: nil))
@@ -408,6 +427,7 @@ extension DownloadCoordinator {
   }
   func becameActive() {
     restore()
+    observeDirectProgress()
     // Other notification integrations can replace the delegate after launch.
     let center = UNUserNotificationCenter.current()
     if center.delegate !== self {

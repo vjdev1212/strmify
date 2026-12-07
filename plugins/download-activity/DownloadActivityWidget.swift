@@ -48,6 +48,10 @@ private func percentage(_ state: DownloadActivityAttributes.ContentState) -> Str
   return "\(min(100, max(0, Int(Double(state.bytes) / Double(state.total) * 100))))%"
 }
 
+private func formattedBytes(_ value: Int64) -> String {
+  ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
+}
+
 private struct DownloadActivityView: View {
   let id: String
   let state: DownloadActivityAttributes.ContentState
@@ -76,45 +80,16 @@ private struct DownloadActivityView: View {
       } else {
         Text("Waiting for download size").font(.caption)
       }
+      VStack(alignment: .leading, spacing: 3) {
+        Text("\(formattedBytes(state.bytes)) / \(state.total > 0 ? formattedBytes(state.total) : "Unknown size")")
+          .accessibilityLabel("\(formattedBytes(state.bytes)) downloaded of \(state.total > 0 ? formattedBytes(state.total) : "unknown size")")
+      }
+      .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
       Text(stale && state.state == "downloading" ? "Progress may be outdated" : state.detail)
         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-      if state.state != "completed" && state.state != "cancelled" {
-        if #available(iOS 17.0, *) {
-          HStack(spacing: 16) {
-            Spacer(minLength: 0)
-            if state.state == "downloading" {
-              Button(intent: PauseDownloadIntent(id: id)) {
-                actionLabel("Pause", symbol: "pause.fill")
-              }
-            } else {
-              Button(intent: ResumeDownloadIntent(id: id)) {
-                actionLabel("Resume", symbol: "play.fill")
-              }
-            }
-            Link(destination: cancelURL) {
-              actionLabel("Cancel", symbol: "xmark")
-            }
-            Spacer(minLength: 0)
-          }
-          .buttonStyle(.plain)
-        }
-      }
+
     }
     .foregroundStyle(.primary)
   }
 
-  private var cancelURL: URL {
-    var url = URLComponents()
-    url.scheme = "strmify"; url.host = "stream"; url.path = "/download-action"
-    url.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "action", value: "cancel")]
-    return url.url!
-  }
-
-  private func actionLabel(_ title: String, symbol: String) -> some View {
-    Label(title, systemImage: symbol)
-      .font(.subheadline.weight(.semibold))
-      .padding(.horizontal, 12)
-      .frame(minHeight: 44)
-      .background(Color.primary.opacity(0.08), in: Capsule())
-  }
 }
