@@ -362,6 +362,7 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       _ = try? Activity.request(attributes: DownloadActivityAttributes(id: record.id), content: content, pushType: nil)
     }
     // A normal notification is a fallback for people who disable Live Activities.
+    let progressPercent = record.total > 0 ? Int(min(100, max(0, Double(record.bytes) / Double(record.total) * 100))) : nil
     let state = notificationState(for: record)
     if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != state {
       notificationStates[record.id] = state
