@@ -68,6 +68,9 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
             record.state = "paused"; record.speed = 0; record.detail = "Open Strmify to resume"
           }
           records[record.id] = record
+          if record.state == "completed" || record.state == "cancelled" {
+            notificationStates[record.id] = notificationState(for: record)
+          }
         }
       }
     } catch { restoreFailure = error }
@@ -359,10 +362,9 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       _ = try? Activity.request(attributes: DownloadActivityAttributes(id: record.id), content: content, pushType: nil)
     }
     // A normal notification is a fallback for people who disable Live Activities.
-    let progressPercent = record.total > 0 ? Int(min(100, max(0, Double(record.bytes) / Double(record.total) * 100))) : nil
-    let notificationState = "\(record.state):\(record.detail):\(progressPercent ?? -1)"
-    if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != notificationState {
-      notificationStates[record.id] = notificationState
+    let state = notificationState(for: record)
+    if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != state {
+      notificationStates[record.id] = state
       let notification = UNMutableNotificationContent()
       notification.title = record.title
       notification.subtitle = String((record.displayName ?? "").prefix(180))
@@ -371,6 +373,11 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
       notification.userInfo = ["downloadId": record.id]
       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: record.id, content: notification, trigger: nil))
     }
+  }
+
+  private func notificationState(for record: DownloadRecord) -> String {
+    let progressPercent = record.total > 0 ? Int(min(100, max(0, Double(record.bytes) / Double(record.total) * 100))) : nil
+    return "\(record.state):\(record.detail):\(progressPercent ?? -1)"
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
