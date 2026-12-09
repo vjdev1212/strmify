@@ -363,9 +363,9 @@ final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, UNUserNot
     }
     // A normal notification is a fallback for people who disable Live Activities.
     let progressPercent = record.total > 0 ? Int(min(100, max(0, Double(record.bytes) / Double(record.total) * 100))) : nil
-    let state = notificationState(for: record)
-    if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != state {
-      notificationStates[record.id] = state
+    let notificationFingerprint = notificationState(for: record)
+    if (record.state != "downloading" || existing == nil) && notificationStates[record.id] != notificationFingerprint {
+      notificationStates[record.id] = notificationFingerprint
       let notification = UNMutableNotificationContent()
       notification.title = record.title
       notification.subtitle = String((record.displayName ?? "").prefix(180))
